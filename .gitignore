@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Datasets & large artifacts
+dataset/
+data/
+lung_colon_image_set/
+*.zip
+
+# Trained models (keep models/README.md tracked)
+models/*.keras
+models/*.h5
+models/*.tflite
+
+# Generated outputs
+outputs/
+*.log

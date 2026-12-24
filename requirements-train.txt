@@ -1,0 +1,8 @@
+# Full training & inference dependencies (recommended on Python 3.10–3.12 / Colab / Kaggle)
+-r requirements.txt
+tensorflow>=2.15
+opencv-python-headless>=4.9
+scikit-learn>=1.4
+scikit-image>=0.22
+matplotlib>=3.8
+seaborn>=0.13
