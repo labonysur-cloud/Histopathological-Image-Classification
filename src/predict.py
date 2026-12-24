@@ -30,6 +30,48 @@ class PredictionResult:
     gradcam_overlay: Optional[np.ndarray] = None
 
 
+def _load_class_names(path: Path) -> List[str]:
+    if not path.exists():
+        return list(CLASS_NAMES)
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(data, dict) and "class_names" in data:
+        return list(data["class_names"])
+    if isinstance(data, list):
+        return list(data)
+    return list(CLASS_NAMES)
+
+
+def _custom_objects() -> Dict[str, object]:
+    if not HAS_TF:
+        return {}
+
+    @tf.keras.utils.register_keras_serializable(package="Histopathology")
+    class ApplicationPreprocess(tf.keras.layers.Layer):
+        def __init__(self, model_name: str, **kwargs) -> None:
+            super().__init__(**kwargs)
+            self.model_name = model_name
+
+        def call(self, inputs):
+            if self.model_name == "EfficientNetB0":
+                return inputs
+            if self.model_name == "VGG16":
+                return tf.keras.applications.vgg16.preprocess_input(inputs)
+            if self.model_name == "ResNet50":
+                return tf.keras.applications.resnet50.preprocess_input(inputs)
+            if self.model_name == "MobileNetV2":
+                return tf.keras.applications.mobilenet_v2.preprocess_input(inputs)
+            if self.model_name == "DenseNet121":
+                return tf.keras.applications.densenet.preprocess_input(inputs)
+            raise ValueError(f"Unsupported model: {self.model_name}")
+
+        def get_config(self):
+            config = super().get_config()
+            config.update({"model_name": self.model_name})
+            return config
+
+    return {"ApplicationPreprocess": ApplicationPreprocess}
+
+
 class HistopathologyPredictor:
     """Loads a saved `.keras` model when available for live predictions + Grad-CAM."""
 
@@ -59,9 +101,10 @@ class HistopathologyPredictor:
             )
             return
         try:
-            self.model = tf.keras.models.load_model(str(self.model_path))
-            if self.class_names_path.exists():
-                self.class_names = json.loads(self.class_names_path.read_text(encoding="utf-8"))
+            self.model = tf.keras.models.load_model(
+                str(self.model_path), custom_objects=_custom_objects()
+            )
+            self.class_names = _load_class_names(self.class_names_path)
             self.status_message = f"Loaded model: {self.model_path.name}"
         except Exception as exc:
             self.model = None

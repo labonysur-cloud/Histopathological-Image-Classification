@@ -13,9 +13,10 @@ lung_colon_image_set/
 *.zip
 
 # Trained models (keep models/README.md tracked)
-models/*.keras
-models/*.h5
-models/*.tflite
+*.keras
+*.h5
+*.tflite
+histopathology_all_models_results/models/
 
 # Generated outputs
 outputs/

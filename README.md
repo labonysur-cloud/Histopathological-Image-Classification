@@ -1,106 +1,99 @@
-# Histopathological Image Classification Using Sequential Image Processing and Transfer Learning Exploration
+# Histopathological Image Classification (LC25000)
 
-This project focuses on the automated classification of medical tissue images to detect lung and colon cancer. It uses a combination of classic image processing techniques and deep learning models to achieve high accuracy.
+Automated lung and colon cancer histopathology classification using a **leakage-controlled source-tile group split**, **five pretrained CNN backbones** (`EfficientNetB0`, `VGG16`, `ResNet50`, `MobileNetV2`, `DenseNet121`), **CLAHE-Otsu preprocessing comparison**, **controlled fine-tuning**, **soft-voting ensemble**, **Grad-CAM explainability**, and a **Streamlit web application**.
 
-## Dataset Information
-This project uses the LC25000 dataset, which is publicly available on Kaggle at the following link:
-https://www.kaggle.com/datasets/andrewmvd/lung-and-colon-cancer-histopathological-images
-
-### Dataset Details
-* Total Images: 25,000 images.
-* Distribution: The dataset is perfectly balanced with 5,000 images per class.
-* Image Dimensions: 768 x 768 pixels in original format, resized to 224 x 224 pixels for the models.
-* Data Split: 80% of the data (20,000 images) is used for training the models, and 20% (5,000 images) is kept for validating the models.
-
-### Target Classes
-1. colon_aca: Colon adenocarcinoma (cancerous tissue).
-2. colon_n: Benign colon tissue (healthy tissue).
-3. lung_aca: Lung adenocarcinoma (cancerous tissue).
-4. lung_n: Benign lung tissue (healthy tissue).
-5. lung_scc: Lung squamous cell carcinoma (cancerous tissue).
+> **Disclaimer:** Research and educational prototype only; not intended for clinical diagnosis.
 
 ---
 
-## Step 1: Image Processing Pipeline
+## Dataset & Leakage-Controlled Split
 
-### 1. Grayscale Conversion
-* How: The original color RGB images are converted into single-channel grayscale images.
-* Why: Color details like staining variations can sometimes confuse a model. Converting to grayscale reduces computational complexity and focuses strictly on structural shapes.
-
-### 2. Gaussian Blur Filtering
-* How: A 5x5 Gaussian kernel smoothing filter is applied to the grayscale images.
-* Why: Medical scan images often contain random background noise. This step smooths out minor imperfections while keeping important cellular borders intact.
-
-### 3. Contrast Limited Adaptive Histogram Equalization (CLAHE)
-* How: Local contrast enhancement is performed using a clip limit of 3.0 and a tile grid size of 8x8.
-* Why: Standard histogram equalization can over-amplify background noise. CLAHE enhances contrast locally, making the boundaries of cell nuclei much sharper and easier to see.
-
-### 4. Otsu's Thresholding
-* How: An automated global thresholding algorithm calculates the best pixel value to separate foreground from background.
-* Why: This separates the dark cell nuclei structures cleanly from the surrounding tissue background, creating a binary image that highlights tumor shapes.
+- **Dataset:** [AndrewMVD Lung and Colon Cancer Histopathological Images (LC25000)](https://www.kaggle.com/datasets/andrewmvd/lung-and-colon-cancer-histopathological-images)
+- **Total Images:** 25,000 balanced images (5,000 per class), resized to `224 × 224`
+- **Classes:**
+  1. `colon_aca` — Colon adenocarcinoma
+  2. `colon_n` — Benign colon tissue
+  3. `lung_aca` — Lung adenocarcinoma
+  4. `lung_n` — Benign lung tissue
+  5. `lung_scc` — Lung squamous cell carcinoma
+- **Split Method:** `source_tile_group_70_15_15` using `lc25000_image_groups.csv` so augmented copies of the same original tile stay strictly within one split (zero cross-split leakage):
+  - **Train:** 17,606 | **Validation:** 3,821 | **Test:** 3,573
+- **Preprocessing Cache:** Grayscale → 5×5 Gaussian Blur → CLAHE (`clipLimit=3.0`, `tileGridSize=(8, 8)`) → Otsu binary inverse thresholding (25,000/25,000 processed, **0 failures**)
 
 ---
 
-## Step 2: Backbone Selection and Comparison
+## Test Results (Untouched Test Split: 3,573 images)
 
-To find the most accurate model for this classification task, five different pre-trained deep learning networks were tested as feature extractors. All models were trained for a baseline of 5 epochs using a uniform classification head consisting of a Global Average Pooling layer, a Dense layer with 128 units, and a 5-unit Softmax layer.
+All runs were executed on Kaggle with **TensorFlow 2.21.0**, **2× GPU (`mixed_float16`)**, `batch_size=16`, `dropout=0.35`, and `label_smoothing=0.05`.
 
-### Backbone Performance Comparison
-* EfficientNetB0: Train Accuracy 96.51%, Validation Accuracy 96.26%, Train Loss 0.0917, Validation Loss 0.1005. (Best overall performance).
-* VGG16: Train Accuracy 95.07%, Validation Accuracy 93.96%, Train Loss 0.1251, Validation Loss 0.1562.
-* ResNet50: Train Accuracy 94.01%, Validation Accuracy 92.08%, Train Loss 0.1510, Validation Loss 0.2106.
-* MobileNetV2: Train Accuracy 91.82%, Validation Accuracy 88.42%, Train Loss 0.2094, Validation Loss 0.3017.
-* DenseNet121: Train Accuracy 87.56%, Validation Accuracy 86.36%, Train Loss 0.3530, Validation Loss 0.3824.
+| Model | Mode | Stage | Test Acc | Macro Precision | Macro Recall | Macro F1 | Val Loss | Val Acc |
+|---|---|---|---:|---:|---:|---:|---:|---:|
+| **RGB Soft-Voting Ensemble** (5 models) | RGB | — | **0.9782** | **0.9786** | **0.9785** | **0.9782** | — | — |
+| **ResNet50** (selected best single model) | RGB | Fine-tuned | **0.9765** | **0.9765** | **0.9767** | **0.9766** | 0.2516 | 0.9885 |
+| DenseNet121 | RGB | Frozen | 0.9740 | 0.9742 | 0.9742 | 0.9741 | 0.3305 | 0.9655 |
+| EfficientNetB0 | RGB | Frozen | 0.9695 | 0.9701 | 0.9699 | 0.9694 | 0.3129 | 0.9717 |
+| ResNet50 | RGB | Frozen | 0.9647 | 0.9655 | 0.9650 | 0.9649 | 0.2873 | 0.9780 |
+| MobileNetV2 | RGB | Frozen | 0.9589 | 0.9591 | 0.9593 | 0.9592 | 0.3106 | 0.9691 |
+| VGG16 | RGB | Frozen | 0.9563 | 0.9564 | 0.9569 | 0.9561 | 0.3531 | 0.9628 |
+| EfficientNetB0 | OTSU | Frozen | 0.8545 | 0.8634 | 0.8561 | 0.8550 | 0.5186 | 0.8744 |
 
-Why EfficientNetB0 was chosen: EfficientNetB0 achieved the highest validation accuracy and the lowest validation loss during the baseline trial. It balances model parameters and extraction capabilities highly efficiently.
+### Per-Class F1 Scores (Test Split)
+
+| Class | Support | Fine-tuned ResNet50 (F1) | RGB Ensemble (F1) |
+|---|---:|---:|---:|
+| `colon_aca` | 735 | 0.9986 | 0.9993 |
+| `colon_n` | 677 | 0.9985 | 0.9993 |
+| `lung_n` | 719 | 0.9904 | 0.9897 |
+| `lung_scc` | 714 | 0.9522 | 0.9575 |
+| `lung_aca` | 728 | 0.9433 | 0.9454 |
+
+Colon and benign lung classes achieve ~99–100% F1. Most remaining misclassifications occur between `lung_aca` and `lung_scc` due to overlapping glandular/squamous morphology (78 total errors for the ensemble vs. 84 for fine-tuned ResNet50).
 
 ---
 
-## Step 3: Component-Removal Ablation Study
+## Visual Highlights
 
-An ablation study is a scientific experiment where parts of a system are removed one by one to see how much each part contributes to the final result. In this project, components were removed from the best setup (EfficientNetB0) to measure their value.
-
-### Ablation Test Results
-* Full Pipeline: 97.84% Validation Accuracy.
-* Without Fine-Tuning: 96.26% Validation Accuracy.
-* Without CLAHE Enhancement: 96.21% Validation Accuracy.
-* Without Gaussian Blur Filtering: 95.97% Validation Accuracy.
-* Without Otsu Thresholding Segmentation: 95.84% Validation Accuracy.
-
-Why this matters: The ablation study proves that every single image enhancement step contributes positively to the system. Removing any preprocessing step leads to a drop in final accuracy.
-
----
-
-## Step 4: Final Fine-Tuning and Evaluation
-
-### Fine-Tuning Configuration
-The chosen EfficientNetB0 model was fine-tuned for up to 25 epochs with early stopping monitored on validation loss. The training automatically stopped at epoch 9 because the model reached its optimal convergence state.
-
-* Final Validation Accuracy: 97.84%
-* Final Validation Loss: 0.0577
-
-### Confusion Matrix Analysis
-The final evaluation metrics show a global precision, recall, and F1-score of 0.98. The healthy tissue classes (colon_n and lung_n) scored a perfect 1.00 accuracy. The minor errors occurred when distinguishing between lung_aca and lung_scc, which is expected since those two cancer variants share highly similar cellular structures under a microscope.
+| RGB Ensemble Confusion Matrix | Fine-tuned ResNet50 Grad-CAM (`lung_aca`) |
+| :---: | :---: |
+| ![Ensemble Confusion Matrix](histopathology_all_models_results/figures/confusion_matrix_rgb_ensemble.png) | ![Grad-CAM lung_aca](histopathology_all_models_results/figures/gradcam_lung_aca.png) |
 
 ---
 
 ## Repository Structure
-* Histopathological_Image_Classification(232_15_473).ipynb: Main Jupyter notebook containing the pipeline code.
-* Histopathological_Image_Classification_232_15_473_.pdf: The formal consolidated report.
-* image_metrics.csv: Extracted pixel-level quality assurance data.
-* README.md: Document explaining the project.
+
+```text
+├── histopathology-classification.ipynb   # Main Kaggle training, evaluation, ensemble & Grad-CAM notebook
+├── app.py                                # Streamlit screening & analysis dashboard
+├── src/                                  # Modular pipeline (config, preprocess, model_builder, train, evaluate, predict, gradcam, ablation, report_generator)
+├── tests/                                # Pipeline unit tests
+├── models/                               # Place downloaded best_model.keras here (git-ignored)
+├── histopathology_all_models_results/    # Exported Kaggle metrics, reports, logs, predictions & figures (large .keras models git-ignored)
+│   ├── figures/                          # Confusion matrices, training curves, Grad-CAM plots
+│   ├── logs/                             # Per-stage training history CSVs
+│   ├── reports/                          # Classification reports, confusion matrices & ensemble JSON
+│   ├── class_names.json
+│   ├── image_metrics.csv
+│   ├── run_metadata.json
+│   ├── split_manifest.csv
+│   ├── test_metrics.csv
+│   ├── test_predictions_all_models.csv
+│   ├── test_predictions_rgb_ensemble.csv
+│   └── validation_model_comparison.csv
+├── requirements.txt                      # Streamlit app dependencies
+├── requirements-train.txt                # Training & TensorFlow inference dependencies
+└── PROJECT_GUIDE.md                      # Setup & usage guide
+```
 
 ---
 
-## Technical Dependencies
-This project requires a Python environment with the following libraries:
-* tensorflow
-* opencv-python
-* numpy
-* pandas
-* scikit-learn
-* scikit-image
+## Running the Streamlit App
 
-## Interactive Code Link
-The complete interactive workspace can be viewed on Google Colab at:
-https://colab.research.google.com/drive/12ddyKLmaQZEFf5DxYrLB9zJ5-roGvBaO?usp=sharing
+```bash
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+For **live CNN inference & Grad-CAM** inside `app.py`:
+1. Install training/inference dependencies: `pip install -r requirements-train.txt`
+2. Place `best_model.keras` (and optionally `class_names.json`) from your Kaggle output archive into `models/`.
+3. `src/predict.py` and `src/evaluate.py` automatically register the notebook's `ApplicationPreprocess` custom Keras layer and accept both list and `{"class_names": [...]}` JSON formats.

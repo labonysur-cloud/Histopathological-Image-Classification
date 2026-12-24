@@ -1,0 +1,6 @@
+,colon_aca,colon_n,lung_aca,lung_n,lung_scc
+colon_aca,733,0,2,0,0
+colon_n,3,674,0,0,0
+lung_aca,6,0,667,14,41
+lung_n,0,0,0,719,0
+lung_scc,5,0,22,0,687

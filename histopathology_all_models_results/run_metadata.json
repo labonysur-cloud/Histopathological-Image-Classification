@@ -1,0 +1,213 @@
+{
+  "dataset": "AndrewMVD Lung and Colon Cancer Histopathological Images (LC25000)",
+  "classes": [
+    "colon_aca",
+    "colon_n",
+    "lung_aca",
+    "lung_n",
+    "lung_scc"
+  ],
+  "image_count_after_preprocessing": 25000,
+  "class_counts_after_preprocessing": {
+    "colon_aca": 5000,
+    "colon_n": 5000,
+    "lung_aca": 5000,
+    "lung_n": 5000,
+    "lung_scc": 5000
+  },
+  "split_method": "source_tile_group_70_15_15",
+  "split_counts": {
+    "train": 17606,
+    "val": 3821,
+    "test": 3573
+  },
+  "group_annotation_source": "https://raw.githubusercontent.com/GeorgeBatch/LC25000-clean/main/kaggle/lc25000_image_groups.csv",
+  "image_size": [
+    224,
+    224
+  ],
+  "batch_size": 16,
+  "backbones": [
+    "EfficientNetB0",
+    "VGG16",
+    "ResNet50",
+    "MobileNetV2",
+    "DenseNet121"
+  ],
+  "otsu_comparison": true,
+  "head_epochs_max": 5,
+  "fine_tune_epochs_max": 10,
+  "unfreeze_last_n_non_batchnorm_layers": 30,
+  "head_learning_rate": 0.001,
+  "fine_tune_learning_rate": 1e-05,
+  "dropout_rate": 0.35,
+  "label_smoothing": 0.05,
+  "baseline_results": [
+    {
+      "model_name": "EfficientNetB0",
+      "image_mode": "RGB",
+      "model_key": "efficientnetb0_rgb",
+      "run_type": "frozen_baseline",
+      "model_path": "/kaggle/working/histopathology_results/models/best_efficientnetb0_rgb.keras",
+      "selected_stage": "frozen",
+      "val_loss": 0.3128822147846222,
+      "val_accuracy": 0.9717351198196411
+    },
+    {
+      "model_name": "VGG16",
+      "image_mode": "RGB",
+      "model_key": "vgg16_rgb",
+      "run_type": "frozen_baseline",
+      "model_path": "/kaggle/working/histopathology_results/models/best_vgg16_rgb.keras",
+      "selected_stage": "frozen",
+      "val_loss": 0.35305479168891907,
+      "val_accuracy": 0.9628369808197021
+    },
+    {
+      "model_name": "ResNet50",
+      "image_mode": "RGB",
+      "model_key": "resnet50_rgb",
+      "run_type": "frozen_baseline",
+      "model_path": "/kaggle/working/histopathology_results/models/best_resnet50_rgb.keras",
+      "selected_stage": "frozen",
+      "val_loss": 0.2873031497001648,
+      "val_accuracy": 0.978016197681427
+    },
+    {
+      "model_name": "MobileNetV2",
+      "image_mode": "RGB",
+      "model_key": "mobilenetv2_rgb",
+      "run_type": "frozen_baseline",
+      "model_path": "/kaggle/working/histopathology_results/models/best_mobilenetv2_rgb.keras",
+      "selected_stage": "frozen",
+      "val_loss": 0.3105907440185547,
+      "val_accuracy": 0.969118058681488
+    },
+    {
+      "model_name": "DenseNet121",
+      "image_mode": "RGB",
+      "model_key": "densenet121_rgb",
+      "run_type": "frozen_baseline",
+      "model_path": "/kaggle/working/histopathology_results/models/best_densenet121_rgb.keras",
+      "selected_stage": "frozen",
+      "val_loss": 0.33049991726875305,
+      "val_accuracy": 0.9654540419578552
+    },
+    {
+      "model_name": "EfficientNetB0",
+      "image_mode": "OTSU",
+      "model_key": "efficientnetb0_otsu",
+      "run_type": "frozen_baseline",
+      "model_path": "/kaggle/working/histopathology_results/models/best_efficientnetb0_otsu.keras",
+      "selected_stage": "frozen",
+      "val_loss": 0.5186424851417542,
+      "val_accuracy": 0.8743784427642822
+    }
+  ],
+  "fine_tuned_results": [
+    {
+      "model_name": "ResNet50",
+      "image_mode": "RGB",
+      "model_key": "resnet50_rgb_finetuned",
+      "run_type": "fine_tuned",
+      "model_path": "/kaggle/working/histopathology_results/models/best_resnet50_rgb_finetuned.keras",
+      "selected_stage": "fine_tune",
+      "baseline_val_loss": 0.2873031497001648,
+      "stage2_best_val_loss": 0.25156018137931824,
+      "val_loss": 0.25156018137931824,
+      "val_accuracy": 0.9884846806526184
+    }
+  ],
+  "test_metrics": [
+    {
+      "model_name": "EfficientNetB0",
+      "image_mode": "RGB",
+      "accuracy": 0.9694934228939267,
+      "macro_precision": 0.9701474106020695,
+      "macro_recall": 0.9699418228829992,
+      "macro_f1": 0.9694101505543784,
+      "val_loss": 0.3128822147846222,
+      "val_accuracy": 0.9717351198196411
+    },
+    {
+      "model_name": "VGG16",
+      "image_mode": "RGB",
+      "accuracy": 0.9563392107472712,
+      "macro_precision": 0.9564293716632841,
+      "macro_recall": 0.9568632886628121,
+      "macro_f1": 0.9561055786142552,
+      "val_loss": 0.35305479168891907,
+      "val_accuracy": 0.9628369808197021
+    },
+    {
+      "model_name": "ResNet50",
+      "image_mode": "RGB",
+      "accuracy": 0.964735516372796,
+      "macro_precision": 0.9655362114921363,
+      "macro_recall": 0.9649987687382646,
+      "macro_f1": 0.9648844282704866,
+      "val_loss": 0.2873031497001648,
+      "val_accuracy": 0.978016197681427
+    },
+    {
+      "model_name": "MobileNetV2",
+      "image_mode": "RGB",
+      "accuracy": 0.9588581024349286,
+      "macro_precision": 0.9591466979692729,
+      "macro_recall": 0.9593388124480562,
+      "macro_f1": 0.9591588891019839,
+      "val_loss": 0.3105907440185547,
+      "val_accuracy": 0.969118058681488
+    },
+    {
+      "model_name": "DenseNet121",
+      "image_mode": "RGB",
+      "accuracy": 0.9739714525608733,
+      "macro_precision": 0.9742215645378668,
+      "macro_recall": 0.9742482524199317,
+      "macro_f1": 0.9740566524619261,
+      "val_loss": 0.33049991726875305,
+      "val_accuracy": 0.9654540419578552
+    },
+    {
+      "model_name": "EfficientNetB0",
+      "image_mode": "OTSU",
+      "accuracy": 0.8544640358242374,
+      "macro_precision": 0.8633788980548875,
+      "macro_recall": 0.8561246721156861,
+      "macro_f1": 0.8549757285515087,
+      "val_loss": 0.5186424851417542,
+      "val_accuracy": 0.8743784427642822
+    },
+    {
+      "model_name": "ResNet50",
+      "image_mode": "RGB",
+      "accuracy": 0.9764903442485307,
+      "macro_precision": 0.9765490405751137,
+      "macro_recall": 0.9767343860621172,
+      "macro_f1": 0.9766119666433095,
+      "val_loss": 0.25156018137931824,
+      "val_accuracy": 0.9884846806526184
+    }
+  ],
+  "best_validation_model": {
+    "model_name": "ResNet50",
+    "image_mode": "RGB",
+    "model_key": "resnet50_rgb_finetuned",
+    "run_type": "fine_tuned",
+    "model_path": "/kaggle/working/histopathology_results/models/best_resnet50_rgb_finetuned.keras",
+    "selected_stage": "fine_tune",
+    "val_loss": 0.25156018137931824,
+    "val_accuracy": 0.9884846806526184,
+    "baseline_val_loss": 0.2873031497001648,
+    "stage2_best_val_loss": 0.25156018137931824
+  },
+  "failed_runs": [],
+  "tensorflow_version": "2.21.0",
+  "scikit_learn_version": "1.6.1",
+  "gpu_devices": [
+    "/physical_device:GPU:0",
+    "/physical_device:GPU:1"
+  ],
+  "clinical_note": "Research and educational prototype only; not for clinical diagnosis."
+}

@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from .config import CLASS_NAMES_PATH, DEFAULT_MODEL_PATH, OUTPUTS_DIR
+from .predict import _custom_objects, _load_class_names
 from .train import build_tf_datasets
 
 
@@ -18,9 +19,11 @@ def evaluate(data_dir: Path, model_path: Path = DEFAULT_MODEL_PATH) -> None:
 
     _, _, test_ds, class_names = build_tf_datasets(data_dir)
     if CLASS_NAMES_PATH.exists():
-        class_names = json.loads(CLASS_NAMES_PATH.read_text(encoding="utf-8"))
+        class_names = _load_class_names(CLASS_NAMES_PATH)
 
-    model = tf.keras.models.load_model(str(model_path))
+    model = tf.keras.models.load_model(
+        str(model_path), custom_objects=_custom_objects()
+    )
     test_loss, test_acc = model.evaluate(test_ds, verbose=1)
 
     y_true, y_pred = [], []

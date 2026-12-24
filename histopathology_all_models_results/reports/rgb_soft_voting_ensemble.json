@@ -1,0 +1,13 @@
+{
+  "models": [
+    "DenseNet121",
+    "EfficientNetB0",
+    "MobileNetV2",
+    "ResNet50",
+    "VGG16"
+  ],
+  "accuracy": 0.9781696053736356,
+  "macro_precision": 0.9785670175922403,
+  "macro_recall": 0.978487856681134,
+  "macro_f1": 0.9782325114345353
+}

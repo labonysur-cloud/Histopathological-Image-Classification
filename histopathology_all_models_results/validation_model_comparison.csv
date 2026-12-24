@@ -1,0 +1,8 @@
+model_name,image_mode,model_key,run_type,model_path,selected_stage,val_loss,val_accuracy,baseline_val_loss,stage2_best_val_loss
+EfficientNetB0,RGB,efficientnetb0_rgb,frozen_baseline,/kaggle/working/histopathology_results/models/best_efficientnetb0_rgb.keras,frozen,0.3128822147846222,0.9717351198196411,,
+VGG16,RGB,vgg16_rgb,frozen_baseline,/kaggle/working/histopathology_results/models/best_vgg16_rgb.keras,frozen,0.35305479168891907,0.9628369808197021,,
+ResNet50,RGB,resnet50_rgb,frozen_baseline,/kaggle/working/histopathology_results/models/best_resnet50_rgb.keras,frozen,0.2873031497001648,0.978016197681427,,
+MobileNetV2,RGB,mobilenetv2_rgb,frozen_baseline,/kaggle/working/histopathology_results/models/best_mobilenetv2_rgb.keras,frozen,0.3105907440185547,0.969118058681488,,
+DenseNet121,RGB,densenet121_rgb,frozen_baseline,/kaggle/working/histopathology_results/models/best_densenet121_rgb.keras,frozen,0.33049991726875305,0.9654540419578552,,
+EfficientNetB0,OTSU,efficientnetb0_otsu,frozen_baseline,/kaggle/working/histopathology_results/models/best_efficientnetb0_otsu.keras,frozen,0.5186424851417542,0.8743784427642822,,
+ResNet50,RGB,resnet50_rgb_finetuned,fine_tuned,/kaggle/working/histopathology_results/models/best_resnet50_rgb_finetuned.keras,fine_tune,0.25156018137931824,0.9884846806526184,0.2873031497001648,0.25156018137931824
