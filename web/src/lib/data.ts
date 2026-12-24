@@ -3,9 +3,8 @@ export interface ClassMeta {
   label: string;
   organ: 'Colon' | 'Lung';
   category: 'Malignant' | 'Benign';
-  risk: 'High' | 'Low';
   description: string;
-  accent: string;
+  color: string;
 }
 
 export const CLASS_NAMES = [
@@ -19,48 +18,43 @@ export const CLASS_NAMES = [
 export const CLASS_INFO: Record<string, ClassMeta> = {
   colon_aca: {
     id: 'colon_aca',
-    label: 'Colon Adenocarcinoma',
+    label: 'Colon adenocarcinoma',
     organ: 'Colon',
     category: 'Malignant',
-    risk: 'High',
     description: 'Malignant glandular epithelial tumor of the colon.',
-    accent: '#f43f5e',
+    color: '#B84A62',
   },
   colon_n: {
     id: 'colon_n',
-    label: 'Benign Colon Tissue',
+    label: 'Benign colon tissue',
     organ: 'Colon',
     category: 'Benign',
-    risk: 'Low',
-    description: 'Normal, healthy colon histopathological tissue.',
-    accent: '#10b981',
+    description: 'Normal, non-malignant colon histopathological architecture.',
+    color: '#1E6B5C',
   },
   lung_aca: {
     id: 'lung_aca',
-    label: 'Lung Adenocarcinoma',
+    label: 'Lung adenocarcinoma',
     organ: 'Lung',
     category: 'Malignant',
-    risk: 'High',
-    description: 'Malignant lung tumor showing glandular differentiation.',
-    accent: '#fb923c',
+    description: 'Malignant lung tumor exhibiting glandular differentiation.',
+    color: '#C05A45',
   },
   lung_n: {
     id: 'lung_n',
-    label: 'Benign Lung Tissue',
+    label: 'Benign lung tissue',
     organ: 'Lung',
     category: 'Benign',
-    risk: 'Low',
-    description: 'Normal, healthy lung histopathological tissue.',
-    accent: '#14b8a6',
+    description: 'Normal, non-malignant lung alveolar and parenchymal tissue.',
+    color: '#2A7B6F',
   },
   lung_scc: {
     id: 'lung_scc',
-    label: 'Lung Squamous Cell Carcinoma',
+    label: 'Lung squamous cell carcinoma',
     organ: 'Lung',
     category: 'Malignant',
-    risk: 'High',
     description: 'Malignant lung tumor arising from squamous epithelial cells.',
-    accent: '#e11d48',
+    color: '#9E3A54',
   },
 };
 
@@ -74,12 +68,13 @@ export interface BenchmarkRow {
   macroF1: number;
   valLoss: number | null;
   valAcc: number | null;
-  highlight?: boolean;
+  note?: string;
+  emphasis?: boolean;
 }
 
 export const BENCHMARK_ROWS: BenchmarkRow[] = [
   {
-    model: 'RGB Soft-Voting Ensemble (5 models)',
+    model: 'Soft-voting ensemble (5 RGB models)',
     mode: 'RGB',
     stage: 'Ensemble',
     testAcc: 0.9782,
@@ -88,10 +83,11 @@ export const BENCHMARK_ROWS: BenchmarkRow[] = [
     macroF1: 0.9782,
     valLoss: null,
     valAcc: null,
-    highlight: true,
+    note: '78 errors / 3,573',
+    emphasis: true,
   },
   {
-    model: 'ResNet50 (Live Web Model)',
+    model: 'ResNet50',
     mode: 'RGB',
     stage: 'Fine-tuned',
     testAcc: 0.9765,
@@ -100,7 +96,8 @@ export const BENCHMARK_ROWS: BenchmarkRow[] = [
     macroF1: 0.9766,
     valLoss: 0.2516,
     valAcc: 0.9885,
-    highlight: true,
+    note: 'Live web model · 84 errors',
+    emphasis: true,
   },
   {
     model: 'DenseNet121',
@@ -167,15 +164,16 @@ export const BENCHMARK_ROWS: BenchmarkRow[] = [
     macroF1: 0.855,
     valLoss: 0.5186,
     valAcc: 0.8744,
+    note: 'Ablation baseline',
   },
 ];
 
 export interface PerClassRow {
   classId: string;
   support: number;
-  resnetF1: number;
   resnetPrecision: number;
   resnetRecall: number;
+  resnetF1: number;
   ensembleF1: number;
 }
 
@@ -187,10 +185,37 @@ export const PER_CLASS_ROWS: PerClassRow[] = [
   { classId: 'lung_aca', support: 728, resnetPrecision: 0.9499, resnetRecall: 0.9368, resnetF1: 0.9433, ensembleF1: 0.9454 },
 ];
 
+export const ONNX_PARITY_ROWS = [
+  {
+    artifact: 'best_model.keras',
+    size: '219.25 MB',
+    maxDiff: '—',
+    role: 'Original Kaggle checkpoint (includes optimizer state)',
+  },
+  {
+    artifact: 'model_fp32.onnx',
+    size: '91.73 MB',
+    maxDiff: '1.49e-07',
+    role: 'Full-precision dual-output validation graph',
+  },
+  {
+    artifact: 'model_fp16.onnx',
+    size: '46.90 MB',
+    maxDiff: '9.72e-05',
+    role: 'Deployed web model (4.7× smaller; classifier head kept in FP32)',
+  },
+  {
+    artifact: 'gradcam_head.bin',
+    size: '2.01 MB',
+    maxDiff: '6.51e-05',
+    role: 'Packed Dense(256)+Dense(5) weights for exact analytical Grad-CAM',
+  },
+];
+
 export interface FigureItem {
   id: string;
   title: string;
-  group: 'Confusion Matrix' | 'Training Curves' | 'Grad-CAM (Kaggle)';
+  group: 'Confusion Matrix' | 'Training Curves' | 'Grad-CAM';
   src: string;
   caption: string;
 }
@@ -198,92 +223,92 @@ export interface FigureItem {
 export const FIGURES: FigureItem[] = [
   {
     id: 'cm-ensemble',
-    title: 'RGB Soft-Voting Ensemble',
+    title: 'RGB soft-voting ensemble',
     group: 'Confusion Matrix',
     src: '/figures/confusion_matrix_rgb_ensemble.png',
-    caption: 'Test accuracy 97.82% (78 errors / 3,573 images).',
+    caption: 'Test accuracy 97.82% — 78 misclassifications across 3,573 tiles.',
   },
   {
     id: 'cm-resnet-ft',
-    title: 'ResNet50 (Fine-tuned)',
+    title: 'ResNet50 (fine-tuned)',
     group: 'Confusion Matrix',
     src: '/figures/confusion_matrix_resnet50_rgb_finetuned.png',
-    caption: 'Selected live web model — 97.65% test accuracy (84 errors).',
+    caption: 'Live web model — 97.65% test accuracy (84 misclassifications).',
   },
   {
     id: 'cm-densenet',
-    title: 'DenseNet121 (Frozen)',
+    title: 'DenseNet121 (frozen)',
     group: 'Confusion Matrix',
     src: '/figures/confusion_matrix_densenet121_rgb.png',
-    caption: '97.40% test accuracy on untouched split.',
+    caption: 'Strongest frozen RGB baseline at 97.40% test accuracy.',
   },
   {
     id: 'cm-effnet-rgb',
-    title: 'EfficientNetB0 RGB (Frozen)',
+    title: 'EfficientNetB0 RGB (frozen)',
     group: 'Confusion Matrix',
     src: '/figures/confusion_matrix_efficientnetb0_rgb.png',
-    caption: '96.95% test accuracy on RGB tiles.',
+    caption: '96.95% test accuracy using full H&E color staining.',
   },
   {
     id: 'cm-effnet-otsu',
-    title: 'EfficientNetB0 OTSU (Ablation)',
+    title: 'EfficientNetB0 Otsu (ablation)',
     group: 'Confusion Matrix',
     src: '/figures/confusion_matrix_efficientnetb0_otsu.png',
-    caption: '85.45% test accuracy — shows RGB retains critical staining cues.',
+    caption: '85.45% test accuracy — binarization discards diagnostic stain cues.',
   },
   {
     id: 'curve-resnet-ft',
-    title: 'ResNet50 Fine-Tuning Curves',
+    title: 'ResNet50 fine-tuning curves',
     group: 'Training Curves',
     src: '/figures/training_curves_resnet50_rgb_finetuned.png',
-    caption: 'Stage 1 frozen head + Stage 2 fine-tuning convergence.',
+    caption: 'Stage 1 frozen head followed by Stage 2 controlled fine-tuning.',
   },
   {
     id: 'curve-densenet',
-    title: 'DenseNet121 Curves',
+    title: 'DenseNet121 curves',
     group: 'Training Curves',
     src: '/figures/training_curves_densenet121_rgb.png',
-    caption: 'Frozen backbone training & validation curves.',
+    caption: 'Frozen backbone training and validation loss/accuracy.',
   },
   {
     id: 'curve-effnet-rgb',
-    title: 'EfficientNetB0 RGB Curves',
+    title: 'EfficientNetB0 RGB curves',
     group: 'Training Curves',
     src: '/figures/training_curves_efficientnetb0_rgb.png',
-    caption: 'Frozen backbone training & validation curves.',
+    caption: 'Frozen backbone convergence on RGB tiles.',
   },
   {
     id: 'gc-colon-aca',
-    title: 'Grad-CAM: colon_aca',
-    group: 'Grad-CAM (Kaggle)',
+    title: 'colon_aca',
+    group: 'Grad-CAM',
     src: '/figures/gradcam_colon_aca.png',
     caption: 'Representative attention map for colon adenocarcinoma.',
   },
   {
     id: 'gc-colon-n',
-    title: 'Grad-CAM: colon_n',
-    group: 'Grad-CAM (Kaggle)',
+    title: 'colon_n',
+    group: 'Grad-CAM',
     src: '/figures/gradcam_colon_n.png',
     caption: 'Representative attention map for benign colon tissue.',
   },
   {
     id: 'gc-lung-aca',
-    title: 'Grad-CAM: lung_aca',
-    group: 'Grad-CAM (Kaggle)',
+    title: 'lung_aca',
+    group: 'Grad-CAM',
     src: '/figures/gradcam_lung_aca.png',
     caption: 'Representative attention map for lung adenocarcinoma.',
   },
   {
     id: 'gc-lung-n',
-    title: 'Grad-CAM: lung_n',
-    group: 'Grad-CAM (Kaggle)',
+    title: 'lung_n',
+    group: 'Grad-CAM',
     src: '/figures/gradcam_lung_n.png',
     caption: 'Representative attention map for benign lung tissue.',
   },
   {
     id: 'gc-lung-scc',
-    title: 'Grad-CAM: lung_scc',
-    group: 'Grad-CAM (Kaggle)',
+    title: 'lung_scc',
+    group: 'Grad-CAM',
     src: '/figures/gradcam_lung_scc.png',
     caption: 'Representative attention map for lung squamous cell carcinoma.',
   },
@@ -291,3 +316,7 @@ export const FIGURES: FigureItem[] = [
 
 export const REPO_URL =
   'https://github.com/labonysur-cloud/Histopathological-Image-Classification';
+export const HF_MODEL_URL =
+  'https://huggingface.co/Labony/histopathology-resnet50-onnx';
+export const DATASET_URL =
+  'https://www.kaggle.com/datasets/andrewmvd/lung-and-colon-cancer-histopathological-images';

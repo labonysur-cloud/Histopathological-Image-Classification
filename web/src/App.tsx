@@ -1,21 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Activity,
-  AlertTriangle,
-  BarChart3,
-  Cpu,
-  ExternalLink,
-  Image as ImageIcon,
-  Layers,
-  Microscope,
-  ShieldCheck,
-  Sparkles,
-  Upload,
+  AlertCircle,
+  ArrowUpRight,
+  ImagePlus,
+  X,
 } from 'lucide-react';
 import {
   BENCHMARK_ROWS,
   CLASS_INFO,
+  DATASET_URL,
   FIGURES,
+  HF_MODEL_URL,
+  ONNX_PARITY_ROWS,
   PER_CLASS_ROWS,
   REPO_URL,
   type FigureItem,
@@ -28,34 +24,55 @@ import {
   type RawInferenceResult,
 } from './lib/model';
 
-type Tab = 'predict' | 'benchmarks' | 'figures' | 'methodology';
+type Page = 'classify' | 'research';
+
+function readPageFromHash(): Page {
+  return window.location.hash === '#/research' ? 'research' : 'classify';
+}
 
 export default function App() {
-  const [tab, setTab] = useState<Tab>('predict');
-  const [figFilter, setFigFilter] = useState<'All' | FigureItem['group']>('All');
+  const [page, setPage] = useState<Page>(readPageFromHash);
 
-  // ONNX model state
+  // Model state
   const [bundle, setBundle] = useState<LoadedModelBundle | null>(null);
   const [modelState, setModelState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
-  const [statusText, setStatusText] = useState('Click "Load AI Model" to run fine-tuned ResNet50 locally in your browser.');
+  const [statusText, setStatusText] = useState('ResNet50 (FP16 ONNX, 46.9 MB) loads once into your browser.');
   const [progress, setProgress] = useState<number | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Image + inference state
+  // Specimen & inference state
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<RawInferenceResult | null>(null);
-  const [targetClassIdx, setTargetClassIdx] = useState<number>(0);
-  const [alpha, setAlpha] = useState<number>(0.48);
+  const [viewMode, setViewMode] = useState<'original' | 'heatmap'>('heatmap');
+  const [targetClassIdx, setTargetClassIdx] = useState(0);
+  const [alpha, setAlpha] = useState(0.45);
+
+  // Research page state
+  const [figFilter, setFigFilter] = useState<'All' | FigureItem['group']>('All');
+  const [lightbox, setLightbox] = useState<FigureItem | null>(null);
 
   const imgRef = useRef<HTMLImageElement | null>(null);
-  const gradcamCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const heatmapCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  async function handleLoadModel() {
-    if (modelState === 'loading' || modelState === 'ready') return;
+  useEffect(() => {
+    const onHash = () => setPage(readPageFromHash());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  function navigate(next: Page) {
+    setPage(next);
+    window.location.hash = next === 'research' ? '#/research' : '#/';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function ensureModelLoaded(): Promise<LoadedModelBundle | null> {
+    if (bundle) return bundle;
+    if (modelState === 'loading') return null;
     setErrorMsg(null);
     setModelState('loading');
     try {
@@ -65,29 +82,32 @@ export default function App() {
       });
       setBundle(loaded);
       setModelState('ready');
-      setStatusText(`Ready · ${loaded.modelFile} (running 100% locally in your browser)`);
+      setStatusText(`Model ready · ${loaded.modelFile} (runs locally in your browser)`);
       setProgress(100);
+      return loaded;
     } catch (err) {
       setModelState('error');
+      setStatusText('Could not load model weights.');
+      setProgress(null);
       setErrorMsg(
         err instanceof Error
-          ? `${err.message}. Make sure VITE_MODEL_BASE_URL points to your Hugging Face Model Repo (or local /model/ files).`
-          : 'Failed to load ONNX model.',
+          ? `${err.message}. Check your internet connection or try again.`
+          : 'Failed to load model.',
       );
-      setStatusText('Model unavailable — check configuration.');
-      setProgress(null);
+      return null;
     }
   }
 
   function handleFile(file: File | null | undefined) {
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      setErrorMsg('Please upload a valid PNG, JPEG, or WebP histopathology image.');
+      setErrorMsg('Please select a PNG, JPEG, or WebP histopathology image.');
       return;
     }
     setErrorMsg(null);
     setResult(null);
     setFileName(file.name);
+    setViewMode('original');
     const url = URL.createObjectURL(file);
     setImageUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
@@ -95,28 +115,48 @@ export default function App() {
     });
   }
 
-  async function handlePredict() {
-    if (!bundle || !imgRef.current) return;
-    setRunning(true);
+  async function handleAnalyze() {
+    if (!imgRef.current) return;
     setErrorMsg(null);
+    setRunning(true);
     try {
-      const out = await runInference(bundle, imgRef.current);
-      setResult(out);
-      let topIdx = 0;
-      for (let i = 1; i < out.probs.length; i++) {
-        if (out.probs[i] > out.probs[topIdx]) topIdx = i;
+      const activeBundle = await ensureModelLoaded();
+      if (!activeBundle) return;
+
+      const img = imgRef.current;
+      if (!img.complete) {
+        await new Promise<void>((resolve, reject) => {
+          img.onload = () => resolve();
+          img.onerror = () => reject(new Error('Image failed to decode.'));
+        });
       }
-      setTargetClassIdx(topIdx);
+
+      const out = await runInference(activeBundle, img);
+      setResult(out);
+      let best = 0;
+      for (let i = 1; i < out.probs.length; i++) {
+        if (out.probs[i] > out.probs[best]) best = i;
+      }
+      setTargetClassIdx(best);
+      setViewMode('heatmap');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Inference failed.');
+      setErrorMsg(err instanceof Error ? err.message : 'Classification failed.');
     } finally {
       setRunning(false);
     }
   }
 
-  // Re-render exact Grad-CAM overlay whenever prediction, target class, or alpha changes
+  // Render exact analytical Grad-CAM overlay whenever prediction / target class / opacity changes
   useEffect(() => {
-    if (!result || !bundle || !imgRef.current || !gradcamCanvasRef.current) return;
+    if (
+      !result ||
+      !bundle ||
+      !imgRef.current ||
+      !heatmapCanvasRef.current ||
+      viewMode !== 'heatmap'
+    ) {
+      return;
+    }
     const hm = computeExactGradCam(
       result.convOut,
       result.hidden,
@@ -126,268 +166,285 @@ export default function App() {
       7,
       7,
     );
-    renderGradCamOverlay(gradcamCanvasRef.current, imgRef.current, hm, alpha, 7);
-  }, [result, bundle, targetClassIdx, alpha]);
+    renderGradCamOverlay(heatmapCanvasRef.current, imgRef.current, hm, alpha, 7);
+  }, [result, bundle, targetClassIdx, alpha, viewMode]);
 
-  const topPred = (() => {
+  const topPrediction = (() => {
     if (!result) return null;
     let best = 0;
     for (let i = 1; i < result.probs.length; i++) {
       if (result.probs[i] > result.probs[best]) best = i;
     }
     const id = result.classNames[best];
-    return {
-      index: best,
-      id,
-      prob: result.probs[best],
-      meta: CLASS_INFO[id],
-    };
+    return { id, prob: result.probs[best], meta: CLASS_INFO[id] };
   })();
 
-  const filteredFigures =
+  const visibleFigures =
     figFilter === 'All' ? FIGURES : FIGURES.filter((f) => f.group === figFilter);
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <div className="brand-icon">
-            <Microscope size={20} />
-          </div>
-          <div>
-            <h1>Histopathology Classifier</h1>
-            <p>LC25000 · Fine-tuned ResNet50 · ONNX Runtime Web</p>
-          </div>
-        </div>
-        <div className="top-links">
-          <a className="pill-link" href={REPO_URL} target="_blank" rel="noreferrer">
-            GitHub Repository <ExternalLink size={14} />
+    <div className="shell">
+      <header className="header">
+        <button className="wordmark" onClick={() => navigate('classify')}>
+          <span className="wordmark-title">Histopathology</span>
+          <span className="wordmark-sub">LC25000</span>
+        </button>
+
+        <nav className="nav" aria-label="Primary">
+          <button
+            className={`nav-link ${page === 'classify' ? 'active' : ''}`}
+            onClick={() => navigate('classify')}
+          >
+            Classify
+          </button>
+          <button
+            className={`nav-link ${page === 'research' ? 'active' : ''}`}
+            onClick={() => navigate('research')}
+          >
+            Research
+          </button>
+          <a
+            className="nav-ext"
+            href={REPO_URL}
+            target="_blank"
+            rel="noreferrer"
+          >
+            GitHub <ArrowUpRight size={13} />
           </a>
-        </div>
+        </nav>
       </header>
 
-      <div className="disclaimer">
-        <AlertTriangle size={16} style={{ flexShrink: 0 }} />
-        <span>
-          <strong>Research &amp; Educational Prototype:</strong> Built on the LC25000 dataset.
-          Not a certified medical device and not intended for clinical diagnosis.
-        </span>
-      </div>
+      {/* ================================================================
+          PAGE 1 — MINIMAL USER CLASSIFIER
+         ================================================================ */}
+      {page === 'classify' && (
+        <main>
+          <section className="page-intro">
+            <div className="eyebrow">In-browser tissue analysis</div>
+            <h1 className="page-title">
+              Lung &amp; colon histopathology classification
+            </h1>
+            <p className="page-lead">
+              Upload a microscopy tile to classify it across five tissue types
+              and inspect where the model looked using an exact Grad-CAM overlay.
+              Your image stays on your device.
+            </p>
+          </section>
 
-      <section className="hero">
-        <div className="badge-row">
-          <span className="badge">
-            <ShieldCheck size={13} /> Zero Server · 100% Client-Side Privacy
-          </span>
-          <span className="badge blue">
-            <Cpu size={13} /> ONNX Runtime Web + Exact Grad-CAM
-          </span>
-        </div>
-        <h2>Lung &amp; Colon Cancer Histopathology Classification</h2>
-        <p className="hero-sub">
-          Evaluated under a strict leakage-controlled source-tile group split (
-          <span className="mono">source_tile_group_70_15_15</span>). Images never leave your
-          device — the fine-tuned ResNet50 model executes directly inside your browser via
-          WebAssembly, paired with exact analytical Grad-CAM heatmaps.
-        </p>
-
-        <div className="kpi-grid">
-          <div className="kpi">
-            <div className="kpi-label">Ensemble Test Acc</div>
-            <div className="kpi-val">97.82%</div>
-            <div className="kpi-sub">5-model RGB soft-voting</div>
-          </div>
-          <div className="kpi">
-            <div className="kpi-label">Live Web Model</div>
-            <div className="kpi-val">97.65%</div>
-            <div className="kpi-sub">Fine-tuned ResNet50 (F1 0.9766)</div>
-          </div>
-          <div className="kpi">
-            <div className="kpi-label">Untouched Test Set</div>
-            <div className="kpi-val">3,573</div>
-            <div className="kpi-sub">0 cross-split source leakage</div>
-          </div>
-          <div className="kpi">
-            <div className="kpi-label">Inference Host</div>
-            <div className="kpi-val">Browser</div>
-            <div className="kpi-sub">$0/mo · no cold sleep</div>
-          </div>
-        </div>
-      </section>
-
-      <nav className="tabs" role="tablist">
-        <button
-          className={`tab-btn ${tab === 'predict' ? 'active' : ''}`}
-          onClick={() => setTab('predict')}
-        >
-          <Sparkles size={15} /> Live AI Predictor
-        </button>
-        <button
-          className={`tab-btn ${tab === 'benchmarks' ? 'active' : ''}`}
-          onClick={() => setTab('benchmarks')}
-        >
-          <BarChart3 size={15} /> Benchmarks &amp; Per-Class
-        </button>
-        <button
-          className={`tab-btn ${tab === 'figures' ? 'active' : ''}`}
-          onClick={() => setTab('figures')}
-        >
-          <ImageIcon size={15} /> Figures &amp; Grad-CAM Gallery
-        </button>
-        <button
-          className={`tab-btn ${tab === 'methodology' ? 'active' : ''}`}
-          onClick={() => setTab('methodology')}
-        >
-          <Layers size={15} /> Architecture &amp; Split
-        </button>
-      </nav>
-
-      {tab === 'predict' && (
-        <section className="panel">
-          <h3 className="panel-title">In-Browser Inference &amp; Exact Grad-CAM</h3>
-          <p className="panel-desc">
-            The model is downloaded once (cached in your browser) from Hugging Face Model Hub
-            and runs privately on your CPU using ONNX Runtime Web.
-          </p>
-
-          <div className="status-bar">
-            <div className="status-info">
-              <div className="status-label">
-                <span className={`dot ${modelState}`} />
-                <span>{statusText}</span>
-              </div>
-              {progress !== null && modelState === 'loading' && (
-                <div className="progress-track">
-                  <div className="progress-fill" style={{ width: `${progress}%` }} />
-                </div>
-              )}
-            </div>
-            <button
-              className="btn btn-primary"
-              onClick={handleLoadModel}
-              disabled={modelState === 'loading' || modelState === 'ready'}
-            >
-              <Cpu size={16} />
-              {modelState === 'ready'
-                ? 'Model Loaded'
-                : modelState === 'loading'
-                  ? 'Loading...'
-                  : 'Load AI Model'}
-            </button>
-          </div>
-
-          <div
-            className={`dropzone ${isDragOver ? 'dragover' : ''}`}
-            onClick={() => fileInputRef.current?.click()}
-            onDragOver={(e) => {
-              e.preventDefault();
-              setIsDragOver(true);
-            }}
-            onDragLeave={() => setIsDragOver(false)}
-            onDrop={(e) => {
-              e.preventDefault();
-              setIsDragOver(false);
-              handleFile(e.dataTransfer.files?.[0]);
-            }}
-          >
-            <Upload size={28} color="#2dd4bf" style={{ margin: '0 auto' }} />
-            <strong>
-              {fileName ? `Selected: ${fileName}` : 'Drop a histopathology tile here or click to browse'}
-            </strong>
-            <span>PNG, JPG, or WebP · Automatically resized to 224 × 224 RGB in browser</span>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={(e) => handleFile(e.target.files?.[0])}
-            />
-          </div>
-
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
-            <button
-              className="btn btn-primary"
-              disabled={!bundle || !imageUrl || running}
-              onClick={handlePredict}
-            >
-              <Activity size={16} />
-              {running ? 'Running ResNet50...' : 'Run Prediction + Grad-CAM'}
-            </button>
-            {imageUrl && (
-              <button
-                className="btn btn-secondary"
-                onClick={() => {
-                  setImageUrl(null);
-                  setFileName(null);
-                  setResult(null);
-                }}
-              >
-                Clear Image
-              </button>
-            )}
-          </div>
-
-          {errorMsg && <div className="error-box">{errorMsg}</div>}
-
-          {imageUrl && (
-            <>
-              <div className="inference-grid">
-                <div className="image-card">
-                  <div className="image-card-head">
-                    <span>Input Histopathology Tile</span>
-                    <span className="mono" style={{ color: 'var(--muted)' }}>
-                      224 × 224 RGB
-                    </span>
-                  </div>
-                  <img ref={imgRef} src={imageUrl} alt="Uploaded histopathology tile" />
-                </div>
-
-                <div className="image-card">
-                  <div className="image-card-head">
-                    <span>Exact Grad-CAM Overlay</span>
-                    <span className="mono" style={{ color: 'var(--accent)' }}>
-                      {result ? result.classNames[targetClassIdx] : 'awaiting run'}
-                    </span>
-                  </div>
-                  {result ? (
-                    <canvas ref={gradcamCanvasRef} />
+          <div className="workbench">
+            {/* Left: Specimen Viewer */}
+            <div className="specimen-card">
+              <div className="specimen-bar">
+                <span>
+                  {fileName ? (
+                    <strong>{fileName}</strong>
                   ) : (
-                    <div
+                    'Specimen tile (224 × 224 RGB)'
+                  )}
+                </span>
+                {result && (
+                  <div className="view-switch" role="group" aria-label="Overlay toggle">
+                    <button
+                      className={viewMode === 'original' ? 'active' : ''}
+                      onClick={() => setViewMode('original')}
+                    >
+                      Original
+                    </button>
+                    <button
+                      className={viewMode === 'heatmap' ? 'active' : ''}
+                      onClick={() => setViewMode('heatmap')}
+                    >
+                      Grad-CAM
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="specimen-stage">
+                {imageUrl ? (
+                  <>
+                    <img
+                      ref={imgRef}
+                      src={imageUrl}
+                      alt="Uploaded histopathology tile"
                       style={{
-                        aspectRatio: '1 / 1',
-                        display: 'grid',
-                        placeItems: 'center',
-                        color: 'var(--dim)',
-                        fontSize: '0.86rem',
-                        padding: 20,
-                        textAlign: 'center',
+                        display: result && viewMode === 'heatmap' ? 'none' : 'block',
+                      }}
+                    />
+                    {result && viewMode === 'heatmap' && (
+                      <canvas ref={heatmapCanvasRef} />
+                    )}
+                  </>
+                ) : (
+                  <div
+                    className={`drop-empty ${isDragOver ? 'dragover' : ''}`}
+                    onClick={() => fileInputRef.current?.click()}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      setIsDragOver(true);
+                    }}
+                    onDragLeave={() => setIsDragOver(false)}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      setIsDragOver(false);
+                      handleFile(e.dataTransfer.files?.[0]);
+                    }}
+                  >
+                    <div className="drop-icon">
+                      <ImagePlus size={20} strokeWidth={1.7} />
+                    </div>
+                    <h3>Add a tissue image</h3>
+                    <p>Drop a PNG, JPEG, or WebP tile here, or click to browse your device.</p>
+                  </div>
+                )}
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(e) => handleFile(e.target.files?.[0])}
+                />
+              </div>
+
+              <div className="specimen-foot">
+                <span className="mono" style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>
+                  {result ? `Inference: ${result.inferenceMs} ms` : 'Client-side WASM'}
+                </span>
+                {imageUrl && (
+                  <div style={{ display: 'flex', gap: 14 }}>
+                    <button
+                      className="btn-link"
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      Replace
+                    </button>
+                    <button
+                      className="btn-link"
+                      onClick={() => {
+                        setImageUrl(null);
+                        setFileName(null);
+                        setResult(null);
+                        setErrorMsg(null);
                       }}
                     >
-                      Load the model and click &ldquo;Run Prediction + Grad-CAM&rdquo; to generate the
-                      spatial attention map.
-                    </div>
+                      Clear
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Right: Controls & Readout */}
+            <div className="readout-col">
+              <div className="model-line">
+                <div className="model-line-top">
+                  <span className="status-indicator">
+                    <span className={`status-dot ${modelState}`} />
+                    <span>{statusText}</span>
+                  </span>
+                  {modelState !== 'ready' && modelState !== 'loading' && (
+                    <button className="btn-link" onClick={ensureModelLoaded}>
+                      Preload
+                    </button>
                   )}
                 </div>
+                {modelState === 'loading' && progress !== null && (
+                  <div className="thin-bar">
+                    <div
+                      className="thin-bar-fill"
+                      style={{ width: `${progress}%` }}
+                    />
+                  </div>
+                )}
               </div>
 
-              {result && topPred && (
-                <>
-                  <div className="controls-row">
+              <div className="btn-row">
+                <button
+                  className="btn btn-primary"
+                  disabled={!imageUrl || running || modelState === 'loading'}
+                  onClick={handleAnalyze}
+                >
+                  {modelState === 'loading'
+                    ? 'Downloading model…'
+                    : running
+                      ? 'Analyzing tile…'
+                      : 'Analyze tissue'}
+                </button>
+                {!imageUrl && (
+                  <button
+                    className="btn btn-quiet"
+                    onClick={() => fileInputRef.current?.click()}
+                  >
+                    Choose image
+                  </button>
+                )}
+              </div>
+
+              {errorMsg && <div className="error-note">{errorMsg}</div>}
+
+              {result && topPrediction ? (
+                <div className="result-card">
+                  <span
+                    className={`result-tag ${
+                      topPrediction.meta?.category === 'Benign' ? 'benign' : 'malignant'
+                    }`}
+                  >
+                    {topPrediction.meta?.organ} · {topPrediction.meta?.category}
+                  </span>
+
+                  <div className="result-heading">
+                    <h3>{topPrediction.meta?.label ?? topPrediction.id}</h3>
+                    <span className="result-conf">
+                      {(topPrediction.prob * 100).toFixed(1)}%
+                    </span>
+                  </div>
+                  <p className="result-desc">{topPrediction.meta?.description}</p>
+
+                  <div className="prob-list">
+                    {result.classNames
+                      .map((name, i) => ({ name, prob: result.probs[i] }))
+                      .sort((a, b) => b.prob - a.prob)
+                      .map((item) => {
+                        const meta = CLASS_INFO[item.name];
+                        return (
+                          <div className="prob-item" key={item.name}>
+                            <span className="mono">{item.name}</span>
+                            <div className="prob-track">
+                              <div
+                                className="prob-fill"
+                                style={{
+                                  width: `${Math.max(1, item.prob * 100)}%`,
+                                  background: meta?.color ?? 'var(--plum)',
+                                }}
+                              />
+                            </div>
+                            <span className="prob-val">
+                              {(item.prob * 100).toFixed(1)}%
+                            </span>
+                          </div>
+                        );
+                      })}
+                  </div>
+
+                  <div className="cam-controls">
                     <label>
-                      Inspect Class Grad-CAM:
+                      Heatmap class
                       <select
                         value={targetClassIdx}
-                        onChange={(e) => setTargetClassIdx(Number(e.target.value))}
+                        onChange={(e) => {
+                          setTargetClassIdx(Number(e.target.value));
+                          setViewMode('heatmap');
+                        }}
                       >
                         {result.classNames.map((name, i) => (
                           <option key={name} value={i}>
-                            {name} ({(result.probs[i] * 100).toFixed(1)}%)
+                            {name}
                           </option>
                         ))}
                       </select>
                     </label>
                     <label>
-                      Heatmap Opacity ({Math.round(alpha * 100)}%):
+                      Opacity {Math.round(alpha * 100)}%
                       <input
                         type="range"
                         min={0.15}
@@ -397,255 +454,448 @@ export default function App() {
                         onChange={(e) => setAlpha(Number(e.target.value))}
                       />
                     </label>
-                    <span className="mono" style={{ color: 'var(--dim)', marginLeft: 'auto' }}>
-                      Inference: {result.inferenceMs} ms
-                    </span>
                   </div>
-
-                  <div className="result-banner">
-                    <div>
-                      <div style={{ fontSize: '0.76rem', color: 'var(--muted)', textTransform: 'uppercase' }}>
-                        Predicted Class
-                      </div>
-                      <div style={{ fontSize: '1.3rem', fontWeight: 700 }}>
-                        {topPred.meta?.label ?? topPred.id}{' '}
-                        <span className="mono" style={{ fontSize: '0.9rem', color: 'var(--accent)' }}>
-                          ({topPred.id})
-                        </span>
-                      </div>
-                      <div style={{ fontSize: '0.84rem', color: 'var(--muted)' }}>
-                        {topPred.meta?.description}
-                      </div>
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <div style={{ fontSize: '0.76rem', color: 'var(--muted)', textTransform: 'uppercase' }}>
-                        Confidence
-                      </div>
-                      <div className="mono" style={{ fontSize: '1.8rem', fontWeight: 700, color: topPred.meta?.accent }}>
-                        {(topPred.prob * 100).toFixed(2)}%
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="prob-list">
-                    {result.classNames
-                      .map((name, idx) => ({ name, prob: result.probs[idx] }))
-                      .sort((a, b) => b.prob - a.prob)
-                      .map((item) => {
-                        const meta = CLASS_INFO[item.name];
-                        return (
-                          <div className="prob-row" key={item.name}>
-                            <span className="mono">{item.name}</span>
-                            <div className="prob-bar-bg">
-                              <div
-                                className="prob-bar-fill"
-                                style={{
-                                  width: `${Math.max(1, item.prob * 100)}%`,
-                                  background: meta?.accent ?? '#2dd4bf',
-                                }}
-                              />
-                            </div>
-                            <span className="mono" style={{ textAlign: 'right' }}>
-                              {(item.prob * 100).toFixed(2)}%
-                            </span>
-                          </div>
-                        );
-                      })}
-                  </div>
-                </>
+                </div>
+              ) : (
+                <div className="result-placeholder">
+                  <strong>What this model runs:</strong> Fine-tuned ResNet50 trained
+                  on the LC25000 dataset (<strong>97.65%</strong> test accuracy on
+                  3,573 held-out tiles with zero source-tile leakage). It distinguishes{' '}
+                  <span className="mono">colon_aca</span>,{' '}
+                  <span className="mono">colon_n</span>,{' '}
+                  <span className="mono">lung_aca</span>,{' '}
+                  <span className="mono">lung_n</span>, and{' '}
+                  <span className="mono">lung_scc</span>.
+                  <br />
+                  <br />
+                  Want the full methodology, architecture diagram, and benchmarks?{' '}
+                  <button
+                    className="btn-link"
+                    onClick={() => navigate('research')}
+                  >
+                    Read the Research page
+                  </button>
+                  .
+                </div>
               )}
-            </>
-          )}
-        </section>
-      )}
-
-      {tab === 'benchmarks' && (
-        <section className="panel">
-          <h3 className="panel-title">Untouched Test Set Benchmark (3,573 Images)</h3>
-          <p className="panel-desc">
-            All runs executed on Kaggle (TensorFlow 2.21.0, 2× GPU, mixed_float16, batch size 16,
-            dropout 0.35, label smoothing 0.05) with zero cross-split source-tile leakage.
-          </p>
-
-          <div className="table-wrap" style={{ marginBottom: 24 }}>
-            <table>
-              <thead>
-                <tr>
-                  <th>Model</th>
-                  <th>Mode</th>
-                  <th>Stage</th>
-                  <th>Test Acc</th>
-                  <th>Macro Prec</th>
-                  <th>Macro Rec</th>
-                  <th>Macro F1</th>
-                  <th>Val Loss</th>
-                  <th>Val Acc</th>
-                </tr>
-              </thead>
-              <tbody>
-                {BENCHMARK_ROWS.map((r) => (
-                  <tr key={`${r.model}-${r.stage}`} className={r.highlight ? 'highlight' : ''}>
-                    <td>{r.model}</td>
-                    <td className="mono">{r.mode}</td>
-                    <td>{r.stage}</td>
-                    <td className="mono">{(r.testAcc * 100).toFixed(2)}%</td>
-                    <td className="mono">{r.macroPrecision.toFixed(4)}</td>
-                    <td className="mono">{r.macroRecall.toFixed(4)}</td>
-                    <td className="mono">{r.macroF1.toFixed(4)}</td>
-                    <td className="mono">{r.valLoss !== null ? r.valLoss.toFixed(4) : '—'}</td>
-                    <td className="mono">
-                      {r.valAcc !== null ? `${(r.valAcc * 100).toFixed(2)}%` : '—'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            </div>
           </div>
 
-          <h3 className="panel-title">Per-Class Test Performance</h3>
-          <p className="panel-desc">
-            Colon and benign lung tissues achieve ~99–100% F1. Remaining errors occur mainly between{' '}
-            <span className="mono">lung_aca</span> and <span className="mono">lung_scc</span> due to
-            overlapping glandular/squamous morphology.
-          </p>
+          <div className="disclaimer-line">
+            <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+            <span>
+              <strong>Research &amp; educational prototype only.</strong> This tool
+              is trained solely on LC25000 benchmark images and is not a certified
+              medical device. Do not use it for clinical diagnosis or treatment
+              decisions.
+            </span>
+          </div>
+        </main>
+      )}
 
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Class</th>
-                  <th>Category</th>
-                  <th>Support</th>
-                  <th>ResNet50 Precision</th>
-                  <th>ResNet50 Recall</th>
-                  <th>ResNet50 F1</th>
-                  <th>Ensemble F1</th>
-                </tr>
-              </thead>
-              <tbody>
-                {PER_CLASS_ROWS.map((row) => {
-                  const meta = CLASS_INFO[row.classId];
-                  return (
-                    <tr key={row.classId}>
-                      <td className="mono">{row.classId}</td>
-                      <td>{meta?.category}</td>
-                      <td className="mono">{row.support}</td>
-                      <td className="mono">{row.resnetPrecision.toFixed(4)}</td>
-                      <td className="mono">{row.resnetRecall.toFixed(4)}</td>
-                      <td className="mono">{row.resnetF1.toFixed(4)}</td>
-                      <td className="mono">{row.ensembleF1.toFixed(4)}</td>
+      {/* ================================================================
+          PAGE 2 — RESEARCH, HONEST FINDINGS & ARCHITECTURE
+         ================================================================ */}
+      {page === 'research' && (
+        <main>
+          <section className="page-intro">
+            <div className="eyebrow">Methodology &amp; evaluation</div>
+            <h1 className="page-title">
+              Research notes &amp; system architecture
+            </h1>
+            <p className="page-lead">
+              A transparent summary of the LC25000 dataset split, five-backbone
+              benchmark, preprocessing ablation, honest error profile, and the
+              zero-cost browser inference stack powering this site.
+            </p>
+          </section>
+
+          {/* 01 Overview & Honest Limitations */}
+          <section className="research-section">
+            <div className="section-head">
+              <span className="section-num">01</span>
+              <div>
+                <h2>Scope &amp; honest limitations</h2>
+                <p>
+                  Every metric reported here comes from an untouched test split.
+                  A few important caveats are worth stating plainly up front.
+                </p>
+              </div>
+            </div>
+            <div className="section-body">
+              <div className="two-col-notes">
+                <div className="note-box">
+                  <h3>Single model vs. ensemble</h3>
+                  <p>
+                    The strongest reported result is the 5-model RGB soft-voting
+                    ensemble (<strong>97.82%</strong>, 78 errors). To keep the
+                    browser download practical, the live classifier runs the best
+                    single model — fine-tuned <strong>ResNet50</strong> (
+                    <strong>97.65%</strong>, 84 errors, 46.90 MB in FP16).
+                  </p>
+                </div>
+                <div className="note-box">
+                  <h3>Where errors still happen</h3>
+                  <p>
+                    Colon and benign lung classes reach ~99–100% F1. Nearly all
+                    remaining mistakes occur between{' '}
+                    <span className="mono">lung_aca</span> and{' '}
+                    <span className="mono">lung_scc</span>, where glandular and
+                    squamous morphology overlap visually.
+                  </p>
+                </div>
+                <div className="note-box">
+                  <h3>Otsu preprocessing ablation</h3>
+                  <p>
+                    CLAHE + Otsu binarization processed 25,000 / 25,000 tiles with
+                    0 failures, yet EfficientNetB0 dropped from{' '}
+                    <strong>96.95%</strong> (RGB) to <strong>85.45%</strong>{' '}
+                    (Otsu). H&amp;E color staining carries essential diagnostic
+                    signal.
+                  </p>
+                </div>
+                <div className="note-box">
+                  <h3>External generalization</h3>
+                  <p>
+                    LC25000 contains augmented 224×224 tiles derived from a single
+                    source distribution. Real hospital whole-slide images vary in
+                    scanner, magnification, and stain protocol — clinical use
+                    requires independent multi-center validation.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* 02 Dataset & Leakage-Controlled Split */}
+          <section className="research-section">
+            <div className="section-head">
+              <span className="section-num">02</span>
+              <div>
+                <h2>Dataset &amp; leakage-controlled split</h2>
+                <p>
+                  Because LC25000 contains multiple augmented copies of each
+                  original tile, a random split leaks near-duplicates into test.
+                  Grouping by source tile (<span className="mono">source_tile_group_70_15_15</span>)
+                  prevents any cross-split leakage.
+                </p>
+              </div>
+            </div>
+            <div className="section-body">
+              <div className="split-bar" aria-label="Train Validation Test split proportions">
+                <div className="split-train" title="Train: 17,606" />
+                <div className="split-val" title="Validation: 3,821" />
+                <div className="split-test" title="Test: 3,573" />
+              </div>
+              <div className="split-legend">
+                <span>
+                  <i className="swatch" style={{ background: 'var(--plum)' }} />
+                  Train: <strong className="mono">17,606</strong> (70.4%)
+                </span>
+                <span>
+                  <i className="swatch" style={{ background: '#7b7399' }} />
+                  Validation: <strong className="mono">3,821</strong> (15.3%)
+                </span>
+                <span>
+                  <i className="swatch" style={{ background: 'var(--sage)' }} />
+                  Test (untouched): <strong className="mono">3,573</strong> (14.3%)
+                </span>
+              </div>
+              <p style={{ marginTop: 14, fontSize: '0.86rem', color: 'var(--muted)' }}>
+                Source:{' '}
+                <a href={DATASET_URL} target="_blank" rel="noreferrer">
+                  AndrewMVD LC25000 on Kaggle
+                </a>{' '}
+                · 25,000 balanced images (5,000 per class) · Trained with
+                TensorFlow 2.21.0, 2× GPU (<span className="mono">mixed_float16</span>),
+                batch size 16, dropout 0.35, label smoothing 0.05.
+              </p>
+            </div>
+          </section>
+
+          {/* 03 Model Benchmarks */}
+          <section className="research-section">
+            <div className="section-head">
+              <span className="section-num">03</span>
+              <div>
+                <h2>Benchmark results (untouched test split)</h2>
+                <p>
+                  Comparison of five ImageNet-pretrained backbones under frozen
+                  and fine-tuned regimes, alongside the Otsu ablation and 5-model
+                  soft-voting ensemble.
+                </p>
+              </div>
+            </div>
+            <div className="section-body">
+              <div className="table-wrap" style={{ marginBottom: 24 }}>
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Model</th>
+                      <th>Mode</th>
+                      <th>Stage</th>
+                      <th>Test Acc</th>
+                      <th>Macro F1</th>
+                      <th>Val Loss</th>
+                      <th>Val Acc</th>
+                      <th>Notes</th>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
+                  </thead>
+                  <tbody>
+                    {BENCHMARK_ROWS.map((row) => (
+                      <tr
+                        key={`${row.model}-${row.mode}-${row.stage}`}
+                        className={row.emphasis ? 'emphasis' : ''}
+                      >
+                        <td>{row.model}</td>
+                        <td className="mono">{row.mode}</td>
+                        <td>{row.stage}</td>
+                        <td className="mono">{(row.testAcc * 100).toFixed(2)}%</td>
+                        <td className="mono">{row.macroF1.toFixed(4)}</td>
+                        <td className="mono">
+                          {row.valLoss !== null ? row.valLoss.toFixed(4) : '—'}
+                        </td>
+                        <td className="mono">
+                          {row.valAcc !== null
+                            ? `${(row.valAcc * 100).toFixed(2)}%`
+                            : '—'}
+                        </td>
+                        <td style={{ color: 'var(--muted)' }}>{row.note ?? '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Class</th>
+                      <th>Category</th>
+                      <th>Support</th>
+                      <th>ResNet50 Prec</th>
+                      <th>ResNet50 Rec</th>
+                      <th>ResNet50 F1</th>
+                      <th>Ensemble F1</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {PER_CLASS_ROWS.map((row) => (
+                      <tr key={row.classId}>
+                        <td className="mono">{row.classId}</td>
+                        <td>{CLASS_INFO[row.classId]?.category}</td>
+                        <td className="mono">{row.support}</td>
+                        <td className="mono">{row.resnetPrecision.toFixed(4)}</td>
+                        <td className="mono">{row.resnetRecall.toFixed(4)}</td>
+                        <td className="mono">{row.resnetF1.toFixed(4)}</td>
+                        <td className="mono">{row.ensembleF1.toFixed(4)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          {/* 04 System Architecture */}
+          <section className="research-section">
+            <div className="section-head">
+              <span className="section-num">04</span>
+              <div>
+                <h2>Zero-cost deployment architecture</h2>
+                <p>
+                  Because Hugging Face deprecated native Streamlit Spaces and
+                  requires PRO ($9/month) for new Docker/CPU Spaces, inference
+                  runs directly in the visitor&apos;s browser at $0/month with no
+                  sleep timeout.
+                </p>
+              </div>
+            </div>
+            <div className="section-body">
+              <div className="arch-flow">
+                <div className="arch-step">
+                  <span className="arch-step-kicker">Step 01 · Training</span>
+                  <h4>Kaggle 2× GPU</h4>
+                  <p>
+                    Trains 5 CNN backbones on the leakage-controlled LC25000
+                    split and saves fine-tuned ResNet50 (<span className="mono">219.25 MB</span>).
+                  </p>
+                </div>
+                <div className="arch-step">
+                  <span className="arch-step-kicker">Step 02 · Export</span>
+                  <h4>ONNX FP16 + Head</h4>
+                  <p>
+                    Strips augmentation/dropout, bakes ResNet50 preprocessing
+                    into the graph, and exports <span className="mono">gradcam_head.bin</span>.
+                  </p>
+                </div>
+                <div className="arch-step">
+                  <span className="arch-step-kicker">Step 03 · Hosting</span>
+                  <h4>HF Hub + Cloudflare</h4>
+                  <p>
+                    Public weights sit on Hugging Face Model Hub; static React
+                    assets deploy globally on Cloudflare Workers.
+                  </p>
+                </div>
+                <div className="arch-step">
+                  <span className="arch-step-kicker">Step 04 · Inference</span>
+                  <h4>Browser WASM</h4>
+                  <p>
+                    ONNX Runtime Web executes locally, caches weights once, and
+                    computes exact analytical Grad-CAM in TypeScript.
+                  </p>
+                </div>
+              </div>
+
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Artifact</th>
+                      <th>Size</th>
+                      <th>Max |Diff| vs Keras</th>
+                      <th>Role</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {ONNX_PARITY_ROWS.map((item) => (
+                      <tr key={item.artifact}>
+                        <td className="mono">{item.artifact}</td>
+                        <td className="mono">{item.size}</td>
+                        <td className="mono">{item.maxDiff}</td>
+                        <td>{item.role}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          {/* 05 Figures & Evidence */}
+          <section className="research-section">
+            <div className="section-head">
+              <span className="section-num">05</span>
+              <div>
+                <h2>Figures &amp; Grad-CAM evidence</h2>
+                <p>
+                  Authentic plots exported directly from the Kaggle evaluation
+                  archive. Click any figure to inspect it at full size.
+                </p>
+              </div>
+            </div>
+            <div className="section-body">
+              <div className="filter-bar">
+                {(['All', 'Confusion Matrix', 'Training Curves', 'Grad-CAM'] as const).map(
+                  (group) => (
+                    <button
+                      key={group}
+                      className={`filter-btn ${figFilter === group ? 'active' : ''}`}
+                      onClick={() => setFigFilter(group)}
+                    >
+                      {group}
+                    </button>
+                  ),
+                )}
+              </div>
+
+              <div className="figure-grid">
+                {visibleFigures.map((fig) => (
+                  <figure
+                    className="figure-card"
+                    key={fig.id}
+                    onClick={() => setLightbox(fig)}
+                  >
+                    <img src={fig.src} alt={fig.title} loading="lazy" />
+                    <figcaption>
+                      <h4>{fig.title}</h4>
+                      <p>{fig.caption}</p>
+                    </figcaption>
+                  </figure>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          {/* 06 Reproducibility */}
+          <section className="research-section">
+            <div className="section-head">
+              <span className="section-num">06</span>
+              <div>
+                <h2>Reproducibility &amp; links</h2>
+                <p>
+                  Source code, Kaggle notebook, exported metrics, and public
+                  ONNX artifacts are all openly linked below.
+                </p>
+              </div>
+            </div>
+            <div className="section-body">
+              <div className="note-box">
+                <ul>
+                  <li>
+                    <strong>Source code &amp; notebook:</strong>{' '}
+                    <a href={REPO_URL} target="_blank" rel="noreferrer">
+                      github.com/labonysur-cloud/Histopathological-Image-Classification
+                    </a>
+                  </li>
+                  <li>
+                    <strong>Public ONNX model &amp; Grad-CAM head:</strong>{' '}
+                    <a href={HF_MODEL_URL} target="_blank" rel="noreferrer">
+                      huggingface.co/Labony/histopathology-resnet50-onnx
+                    </a>
+                  </li>
+                  <li>
+                    <strong>Benchmark dataset:</strong>{' '}
+                    <a href={DATASET_URL} target="_blank" rel="noreferrer">
+                      LC25000 Lung &amp; Colon Cancer Histopathological Images
+                    </a>
+                  </li>
+                </ul>
+              </div>
+            </div>
+          </section>
+        </main>
       )}
 
-      {tab === 'figures' && (
-        <section className="panel">
-          <h3 className="panel-title">Exported Kaggle Figures &amp; Grad-CAM Examples</h3>
-          <p className="panel-desc">
-            Direct artifacts generated during the leakage-controlled LC25000 training run.
-          </p>
-
-          <div className="filter-row">
-            {(['All', 'Confusion Matrix', 'Training Curves', 'Grad-CAM (Kaggle)'] as const).map(
-              (group) => (
-                <button
-                  key={group}
-                  className={`tab-btn ${figFilter === group ? 'active' : ''}`}
-                  onClick={() => setFigFilter(group)}
-                >
-                  {group}
-                </button>
-              ),
-            )}
+      {lightbox && (
+        <div
+          className="lightbox"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLightbox(null)}
+        >
+          <div className="lightbox-inner" onClick={(e) => e.stopPropagation()}>
+            <div className="lightbox-head">
+              <strong>{lightbox.title}</strong>
+              <button
+                className="btn-quiet btn"
+                style={{ padding: '4px 8px' }}
+                onClick={() => setLightbox(null)}
+                aria-label="Close figure"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <img src={lightbox.src} alt={lightbox.title} />
+            <div className="lightbox-cap">{lightbox.caption}</div>
           </div>
-
-          <div className="gallery-grid">
-            {filteredFigures.map((fig) => (
-              <figure className="figure-card" key={fig.id}>
-                <img src={fig.src} alt={fig.title} loading="lazy" />
-                <figcaption className="figure-meta">
-                  <h4>{fig.title}</h4>
-                  <p>{fig.caption}</p>
-                </figcaption>
-              </figure>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {tab === 'methodology' && (
-        <section className="panel">
-          <h3 className="panel-title">Zero-Cost Production Architecture</h3>
-          <p className="panel-desc">
-            Built so the live web demo stays online permanently at $0/month without sleep timeouts
-            or server GPU costs.
-          </p>
-
-          <div className="kpi-grid" style={{ marginBottom: 20 }}>
-            <div className="kpi">
-              <div className="kpi-label">Source &amp; Results</div>
-              <div className="kpi-val" style={{ fontSize: '1.15rem' }}>GitHub</div>
-              <div className="kpi-sub">Notebook, metrics &amp; web source</div>
-            </div>
-            <div className="kpi">
-              <div className="kpi-label">Static Website</div>
-              <div className="kpi-val" style={{ fontSize: '1.15rem' }}>Cloudflare Pages</div>
-              <div className="kpi-sub">Global CDN · $0/mo · no sleep</div>
-            </div>
-            <div className="kpi">
-              <div className="kpi-label">Model Storage</div>
-              <div className="kpi-val" style={{ fontSize: '1.15rem' }}>Hugging Face Hub</div>
-              <div className="kpi-sub">ONNX + Grad-CAM head weights</div>
-            </div>
-            <div className="kpi">
-              <div className="kpi-label">Compute Engine</div>
-              <div className="kpi-val" style={{ fontSize: '1.15rem' }}>Visitor Browser</div>
-              <div className="kpi-sub">ONNX Runtime Web (WASM)</div>
-            </div>
-          </div>
-
-          <h4 style={{ marginBottom: 8 }}>Exact Analytical Grad-CAM (No Backend Needed)</h4>
-          <p style={{ color: 'var(--muted)', fontSize: '0.9rem', marginBottom: 14 }}>
-            The exported ONNX model strips training augmentation and dropout, returning{' '}
-            <span className="mono">probs [1, 5]</span>,{' '}
-            <span className="mono">conv_out [1, 7, 7, 2048]</span>, and{' '}
-            <span className="mono">hidden [1, 256]</span> in one forward pass. Because the
-            classifier head is <span className="mono">GAP → Dense(256, ReLU) → Dense(5, softmax)</span>,
-            the exact gradient of any class probability with respect to the last convolutional
-            feature map is computed analytically in TypeScript using the exported head weights (
-            <span className="mono">gradcam_head.bin</span>), matching TensorFlow{' '}
-            <span className="mono">GradientTape</span> Grad-CAM.
-          </p>
-
-          <h4 style={{ marginBottom: 8 }}>Leakage-Controlled Dataset Split (LC25000)</h4>
-          <ul style={{ color: 'var(--muted)', fontSize: '0.9rem', paddingLeft: 20 }}>
-            <li>25,000 balanced histopathology tiles (5,000 per class), resized to 224 × 224.</li>
-            <li>
-              Grouped by original source tile (<span className="mono">source_tile_group_70_15_15</span>):{' '}
-              <strong>17,606 train</strong> · <strong>3,821 validation</strong> ·{' '}
-              <strong>3,573 test</strong>.
-            </li>
-            <li>
-              CLAHE-Otsu ablation confirmed RGB staining information significantly outperforms
-              binarized Otsu masks (EfficientNetB0: <strong>96.95%</strong> RGB vs.{' '}
-              <strong>85.45%</strong> Otsu).
-            </li>
-          </ul>
-        </section>
+        </div>
       )}
 
       <footer className="footer">
         <span>Histopathological Image Classification · LC25000</span>
-        <span>
+        <div className="footer-links">
           <a href={REPO_URL} target="_blank" rel="noreferrer">
-            View Source &amp; Notebook on GitHub
+            GitHub
           </a>
-        </span>
+          <a href={HF_MODEL_URL} target="_blank" rel="noreferrer">
+            Hugging Face
+          </a>
+          <a href={DATASET_URL} target="_blank" rel="noreferrer">
+            Dataset
+          </a>
+        </div>
       </footer>
     </div>
   );

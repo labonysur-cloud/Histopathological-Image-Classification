@@ -25,45 +25,47 @@ export interface RawInferenceResult {
 
 export type ProgressCallback = (status: string, percent: number | null) => void;
 
+export const DEFAULT_MODEL_BASE_URL =
+  'https://huggingface.co/Labony/histopathology-resnet50-onnx/resolve/main';
+
 const MODEL_BASE_URL = (
-  import.meta.env.VITE_MODEL_BASE_URL || '/model'
+  import.meta.env.VITE_MODEL_BASE_URL || DEFAULT_MODEL_BASE_URL
 ).replace(/\/+$/, '');
 
-// Configure ONNX Runtime Web WASM assets from jsDelivr CDN (keeps Cloudflare Pages bundle tiny)
+// Keep single-threaded WASM so it runs cleanly without COOP/COEP headers on any host
 ort.env.wasm.wasmPaths =
   'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
-ort.env.wasm.numThreads = 1; // Works cleanly with or without SharedArrayBuffer / COOP/COEP headers
+ort.env.wasm.numThreads = 1;
+
+const CACHE_NAME = 'histopathology-onnx-v1';
 
 async function fetchWithProgress(
   url: string,
   label: string,
   onProgress: ProgressCallback,
 ): Promise<ArrayBuffer> {
-  // Use browser Cache API when available so repeat visits are instant
-  const cacheName = 'histopathology-onnx-v1';
   if (typeof caches !== 'undefined') {
     try {
-      const cache = await caches.open(cacheName);
+      const cache = await caches.open(CACHE_NAME);
       const cached = await cache.match(url);
       if (cached) {
-        onProgress(`Loaded ${label} from browser cache`, 100);
+        onProgress(`Loaded ${label} from local browser cache`, 100);
         return await cached.arrayBuffer();
       }
     } catch {
-      // Ignore cache API failures (e.g. private browsing restrictions)
+      // Cache API may be unavailable in restricted browsing modes
     }
   }
 
   const res = await fetch(url);
   if (!res.ok) {
-    throw new Error(`Failed to fetch ${label} (${res.status} ${res.statusText})`);
+    throw new Error(`Could not fetch ${label} (HTTP ${res.status})`);
   }
 
   const contentLength = Number(res.headers.get('Content-Length') || '0');
   if (!res.body || contentLength === 0) {
-    onProgress(`Downloading ${label}...`, null);
-    const buf = await res.arrayBuffer();
-    return buf;
+    onProgress(`Downloading ${label}…`, null);
+    return await res.arrayBuffer();
   }
 
   const reader = res.body.getReader();
@@ -79,7 +81,7 @@ async function fetchWithProgress(
       const pct = Math.min(99, Math.round((received / contentLength) * 100));
       const mbDone = (received / 1024 / 1024).toFixed(1);
       const mbTotal = (contentLength / 1024 / 1024).toFixed(1);
-      onProgress(`Downloading ${label}: ${mbDone} / ${mbTotal} MB`, pct);
+      onProgress(`Downloading model weights — ${mbDone} / ${mbTotal} MB`, pct);
     }
   }
 
@@ -90,10 +92,9 @@ async function fetchWithProgress(
     offset += chunk.byteLength;
   }
 
-  // Save in Cache API asynchronously
   if (typeof caches !== 'undefined') {
     try {
-      const cache = await caches.open(cacheName);
+      const cache = await caches.open(CACHE_NAME);
       await cache.put(
         url,
         new Response(combined.slice().buffer, {
@@ -101,7 +102,7 @@ async function fetchWithProgress(
         }),
       );
     } catch {
-      // Best effort cache write
+      // Best-effort cache write
     }
   }
 
@@ -111,7 +112,7 @@ async function fetchWithProgress(
 export async function loadOnnxModel(
   onProgress: ProgressCallback,
 ): Promise<LoadedModelBundle> {
-  onProgress('Checking model metadata...', 2);
+  onProgress('Connecting to model repository…', 4);
 
   let classNames = [...CLASS_NAMES];
   let modelFile = 'model_fp16.onnx';
@@ -137,7 +138,11 @@ export async function loadOnnxModel(
       if (meta.gradcam_head?.file) {
         headFile = meta.gradcam_head.file;
       }
-      if (meta.outputs?.probs?.name && meta.outputs?.conv_out?.name && meta.outputs?.hidden?.name) {
+      if (
+        meta.outputs?.probs?.name &&
+        meta.outputs?.conv_out?.name &&
+        meta.outputs?.hidden?.name
+      ) {
         outputNames = {
           probs: meta.outputs.probs.name,
           convOut: meta.outputs.conv_out.name,
@@ -146,7 +151,7 @@ export async function loadOnnxModel(
       }
     }
   } catch {
-    // Proceed with default file names
+    // Fall back to canonical artifact names
   }
 
   const [modelBuf, headBuf] = await Promise.all([
@@ -154,7 +159,7 @@ export async function loadOnnxModel(
     fetchWithProgress(`${MODEL_BASE_URL}/${headFile}`, headFile, () => {}),
   ]);
 
-  onProgress('Initializing ONNX Runtime Web session...', 100);
+  onProgress('Preparing inference engine…', 100);
   const session = await ort.InferenceSession.create(new Uint8Array(modelBuf), {
     executionProviders: ['wasm'],
     graphOptimizationLevel: 'all',
@@ -163,13 +168,13 @@ export async function loadOnnxModel(
   const head = parseGradCamHead(headBuf, 2048, 256, classNames.length);
   const inputName = session.inputNames[0] || 'image';
 
-  onProgress('Ready for in-browser inference', 100);
+  onProgress('Model ready in browser', 100);
   return { session, head, classNames, modelFile, inputName, outputNames };
 }
 
 /**
  * Extracts a [1, 224, 224, 3] float32 RGB tensor in [0, 255].
- * Preprocessing (BGR swap & ImageNet mean subtraction) is baked inside the ONNX graph.
+ * ResNet50 Caffe preprocessing (RGB→BGR, mean subtraction) is baked inside the ONNX graph.
  */
 export function imageToTensor(img: HTMLImageElement): ort.Tensor {
   const size = 224;
@@ -177,16 +182,16 @@ export function imageToTensor(img: HTMLImageElement): ort.Tensor {
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Canvas 2D context unavailable');
+  if (!ctx) throw new Error('Canvas 2D context is unavailable.');
 
   ctx.drawImage(img, 0, 0, size, size);
   const { data } = ctx.getImageData(0, 0, size, size);
   const floatData = new Float32Array(size * size * 3);
 
   for (let i = 0, j = 0; i < data.length; i += 4, j += 3) {
-    floatData[j] = data[i];         // R [0..255]
-    floatData[j + 1] = data[i + 1]; // G [0..255]
-    floatData[j + 2] = data[i + 2]; // B [0..255]
+    floatData[j] = data[i];
+    floatData[j + 1] = data[i + 1];
+    floatData[j + 2] = data[i + 2];
   }
 
   return new ort.Tensor('float32', floatData, [1, size, size, 3]);
@@ -201,9 +206,15 @@ export async function runInference(
   const outputs = await bundle.session.run({ [bundle.inputName]: tensor });
   const inferenceMs = Math.round(performance.now() - t0);
 
-  const probs = new Float32Array(outputs[bundle.outputNames.probs].data as Float32Array);
-  const convOut = new Float32Array(outputs[bundle.outputNames.convOut].data as Float32Array);
-  const hidden = new Float32Array(outputs[bundle.outputNames.hidden].data as Float32Array);
+  const probs = new Float32Array(
+    outputs[bundle.outputNames.probs].data as Float32Array,
+  );
+  const convOut = new Float32Array(
+    outputs[bundle.outputNames.convOut].data as Float32Array,
+  );
+  const hidden = new Float32Array(
+    outputs[bundle.outputNames.hidden].data as Float32Array,
+  );
 
   return {
     probs,
