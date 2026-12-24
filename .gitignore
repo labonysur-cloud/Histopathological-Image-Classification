@@ -28,6 +28,13 @@ web/public/model/*.bin
 *.tflite
 histopathology_all_models_results/models/
 
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
 # Generated outputs
 outputs/
 *.log
