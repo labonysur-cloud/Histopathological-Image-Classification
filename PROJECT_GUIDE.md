@@ -4,55 +4,53 @@
 
 ```text
 e:\hitopahological\
-├── app.py                        # Interactive Streamlit Web App (ready to run now!)
+├── histopathology-classification.ipynb  # Main Kaggle training, evaluation, ensemble & Grad-CAM notebook
+├── app.py                               # Interactive Streamlit Web App (authentic results & live inference)
 ├── src/
-│   ├── config.py                 # Central paths, classes, defaults, benchmark data
-│   ├── preprocess.py             # 4-stage pipeline (OpenCV + NumPy/Pillow fallback) + float64 metrics
-│   ├── model_builder.py          # Transfer learning builder (per-backbone preprocess_input + 2-stage fine-tuning)
-│   ├── train.py                  # Full 70/15/15 stratified training + test evaluation + model saving
-│   ├── evaluate.py               # Standalone test-set evaluation script
-│   ├── ablation.py               # Reproducible preprocessing ablation study (RGB/Gray/CLAHE/Otsu)
-│   ├── gradcam.py                # Grad-CAM explainability heatmap overlay
-│   ├── predict.py                # Auto-detecting live inference wrapper
-│   └── report_generator.py       # ReportLab PDF & CSV report export
+│   ├── config.py                        # Central paths, classes, defaults, authentic benchmark data
+│   ├── preprocess.py                    # 4-stage pipeline (OpenCV + NumPy/Pillow fallback) + float64 metrics
+│   ├── model_builder.py                 # Transfer learning builder (per-backbone preprocess_input + 2-stage fine-tuning)
+│   ├── train.py                         # Stratified 70/15/15 training + test evaluation + model saving
+│   ├── evaluate.py                      # Standalone test-set evaluation (supports ApplicationPreprocess layer)
+│   ├── ablation.py                      # Reproducible preprocessing ablation script (RGB/Gray/CLAHE/Otsu)
+│   ├── gradcam.py                       # Grad-CAM utility (supports nested & flat Keras backbones)
+│   ├── predict.py                       # Auto-detecting live inference wrapper (supports ApplicationPreprocess)
+│   └── report_generator.py              # ReportLab PDF & CSV report export
 ├── models/
-│   └── README.md                 # Drop best_model.keras & class_names.json here
+│   ├── best_model.keras                 # Fine-tuned ResNet50 RGB (local, git-ignored)
+│   ├── class_names.json                 # Class mapping
+│   └── README.md
+├── histopathology_all_models_results/   # Authentic Kaggle export (CSVs, JSONs, figures, logs; .keras git-ignored)
 ├── tests/
-│   └── test_pipeline.py          # Unit tests (shapes, float64 MSE trap, PDF/CSV export)
-├── requirements.txt              # Lightweight app dependencies
-├── requirements-train.txt        # Full TF/Keras training dependencies (Python 3.10–3.12 / Colab)
+│   └── test_pipeline.py                 # Unit tests (shapes, float64 MSE trap, PDF/CSV export)
+├── requirements.txt                     # Lightweight app dependencies
+├── requirements-train.txt               # Full TF/Keras training & inference dependencies (Python 3.10–3.12)
 └── .gitignore
 ```
 
-Original repository files (`README.md`, `.ipynb`, `.pdf`, `image_metrics.csv`, `download.png`, `download (1).png`) are untouched.
-
-## Quick Start (Run Web App Right Now)
+## Quick Start (Run Web App)
 
 ```bash
-streamlit run app.py
+python -m streamlit run app.py
 ```
 
-The app opens in your browser with:
-1. **Single Image Analyzer** — Upload any biopsy image (or click **Load Synthetic Demo Patch**), tune Blur/CLAHE live, inspect all 5 stages, view corrected `float64` metrics, and download a PDF or CSV report.
-2. **Batch Screening & Report** — Upload multiple images, review the summary table, and export combined PDF/CSV reports.
-3. **Benchmarks & Ablation Lab** — View backbone comparison, ablation results, original accuracy/loss curves, confusion matrix, and the `image_metrics.csv` audit.
-4. **Architecture & Setup Guide** — Target classes, bug-fix summary, and training commands.
+The app opens with four tabs:
+1. **Single Image Analyzer** — Upload any biopsy image (or click **Load Demo Patch**), tune Blur/CLAHE live, inspect all 5 stages, view corrected `float64` metrics, run live CNN prediction + Grad-CAM (when TensorFlow is available), and download a PDF or CSV report.
+2. **Batch Screening** — Upload multiple images, review the summary table, and export combined PDF/CSV reports.
+3. **Benchmarks and Results** — Dynamically loads authentic Kaggle results from `histopathology_all_models_results/`: 5-model RGB soft-voting ensemble (**97.82%**), fine-tuned ResNet50 (**97.65%**), all frozen baselines, per-class F1 tables, confusion matrices, training curves, Grad-CAM samples, and the `image_metrics.csv` summary.
+4. **Architecture and Setup** — Target classes, authentic `run_metadata.json` hyperparameters & split details, and run commands.
 
-## Train the Model (Live Inference + Grad-CAM)
+## Live CNN Inference + Grad-CAM
 
-Run on **Google Colab / Kaggle (GPU)** or a **Python 3.10–3.12** environment:
+1. `models/best_model.keras` (fine-tuned ResNet50, RGB) and `models/class_names.json` are already copied locally.
+2. TensorFlow requires **Python 3.10–3.12** (`pip install -r requirements-train.txt`). On Python 3.13+ without TensorFlow wheels, the app automatically runs in **Preprocessing and Quality Analysis Mode** and displays all authentic Kaggle benchmarks and Grad-CAM figures.
+3. Default `Model Input Mode` is set to **`rgb`** to match `best_model.keras`.
+
+## Run Unit Tests
 
 ```bash
-pip install -r requirements-train.txt
-
-# 1. Preprocess + 2-stage fine-tuning + stratified 70/15/15 test evaluation
-python -m src.train --data-dir /path/to/lung_colon_image_set --backbone EfficientNetB0 --mode otsu --preprocess-first
-
-# 2. Optional: compare RGB vs Grayscale vs CLAHE vs Otsu
-python -m src.ablation --data-dir /path/to/lung_colon_image_set --epochs 5
+python -m tests.test_pipeline
 ```
-
-Then copy `models/best_model.keras` and `models/class_names.json` into `e:\hitopahological\models\`. Restart `streamlit run app.py` and it will automatically switch to **Live Inference + Grad-CAM** mode.
 
 ## Disclaimer
 

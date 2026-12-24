@@ -10,21 +10,32 @@ Clean, emoji-free Streamlit interface for:
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import streamlit as st
 from PIL import Image
 
 from src.config import (
-    ABLATION_RESULTS,
-    ACCURACY_PLOT_PATH,
     BACKBONE_BENCHMARK,
+    BEST_MODEL_CM_PATH,
+    BEST_MODEL_CURVES_PATH,
+    BEST_MODEL_REPORT_PATH,
     CLAHE_CLIP_LIMIT,
     CLASS_METADATA,
-    CONFUSION_MATRIX_PATH,
+    DEFAULT_INPUT_MODE,
+    ENSEMBLE_CM_PATH,
+    ENSEMBLE_METRICS_PATH,
+    ENSEMBLE_REPORT_PATH,
+    FIGURES_DIR,
     GAUSSIAN_KERNEL_SIZE,
     MEDICAL_DISCLAIMER,
     METRICS_CSV_PATH,
+    RUN_METADATA_PATH,
+    TEST_METRICS_PATH,
+    VAL_COMPARISON_PATH,
 )
 from src.predict import HistopathologyPredictor
 from src.preprocess import compute_image_quality_metrics, run_preprocessing_pipeline
@@ -240,14 +251,90 @@ def load_dataset_metrics_summary() -> dict | None:
     if not METRICS_CSV_PATH.exists():
         return None
     df = pd.read_csv(METRICS_CSV_PATH)
+    mse_col = "mse_gray_vs_otsu" if "mse_gray_vs_otsu" in df.columns else "MSE"
+    rmse_col = "rmse_gray_vs_otsu" if "rmse_gray_vs_otsu" in df.columns else "RMSE"
+    psnr_col = "psnr_gray_vs_otsu_db" if "psnr_gray_vs_otsu_db" in df.columns else "PSNR"
+    ssim_col = "ssim_gray_vs_otsu" if "ssim_gray_vs_otsu" in df.columns else "SSIM"
     return {
         "rows": len(df),
-        "mean_mse": float(df["MSE"].mean()),
-        "mean_rmse": float(df["RMSE"].mean()),
-        "mean_psnr": float(df["PSNR"].mean()),
-        "mean_ssim": float(df["SSIM"].mean()),
+        "mean_mse": float(df[mse_col].mean()),
+        "mean_rmse": float(df[rmse_col].mean()),
+        "mean_psnr": float(df[psnr_col].mean()),
+        "mean_ssim": float(df[ssim_col].mean()),
         "sample": df.head(15),
     }
+
+
+@st.cache_data
+def load_authentic_benchmarks() -> tuple[pd.DataFrame, dict | None]:
+    meta = None
+    if RUN_METADATA_PATH.exists():
+        meta = json.loads(RUN_METADATA_PATH.read_text(encoding="utf-8"))
+
+    rows = []
+    if ENSEMBLE_METRICS_PATH.exists():
+        ens = json.loads(ENSEMBLE_METRICS_PATH.read_text(encoding="utf-8"))
+        rows.append(
+            {
+                "Model": "RGB Soft-Voting Ensemble (5 models)",
+                "Mode": "RGB",
+                "Stage": "Ensemble",
+                "Test Acc": round(float(ens["accuracy"]), 4),
+                "Macro Precision": round(float(ens["macro_precision"]), 4),
+                "Macro Recall": round(float(ens["macro_recall"]), 4),
+                "Macro F1": round(float(ens["macro_f1"]), 4),
+                "Val Loss": None,
+                "Val Acc": None,
+            }
+        )
+
+    if TEST_METRICS_PATH.exists() and VAL_COMPARISON_PATH.exists():
+        tdf = pd.read_csv(TEST_METRICS_PATH)
+        vdf = pd.read_csv(VAL_COMPARISON_PATH)
+        for i in range(len(tdf)):
+            trow = tdf.iloc[i]
+            stage = "Frozen"
+            if i < len(vdf):
+                stage = "Fine-tuned" if str(vdf.iloc[i].get("run_type", "")) == "fine_tuned" else "Frozen"
+            rows.append(
+                {
+                    "Model": str(trow["model_name"]),
+                    "Mode": str(trow["image_mode"]),
+                    "Stage": stage,
+                    "Test Acc": round(float(trow["accuracy"]), 4),
+                    "Macro Precision": round(float(trow["macro_precision"]), 4),
+                    "Macro Recall": round(float(trow["macro_recall"]), 4),
+                    "Macro F1": round(float(trow["macro_f1"]), 4),
+                    "Val Loss": round(float(trow["val_loss"]), 4),
+                    "Val Acc": round(float(trow["val_accuracy"]), 4),
+                }
+            )
+    else:
+        rows = BACKBONE_BENCHMARK
+
+    return pd.DataFrame(rows), meta
+
+
+@st.cache_data
+def load_per_class_report(path_str: str) -> pd.DataFrame | None:
+    p = Path(path_str)
+    if not p.exists():
+        return None
+    report = json.loads(p.read_text(encoding="utf-8"))
+    rows = []
+    for cls_name in ["colon_aca", "colon_n", "lung_aca", "lung_n", "lung_scc"]:
+        if cls_name in report:
+            item = report[cls_name]
+            rows.append(
+                {
+                    "Class": cls_name,
+                    "Precision": round(float(item["precision"]), 4),
+                    "Recall": round(float(item["recall"]), 4),
+                    "F1-Score": round(float(item["f1-score"]), 4),
+                    "Support": int(item["support"]),
+                }
+            )
+    return pd.DataFrame(rows)
 
 
 def make_synthetic_sample(size: int = 256, seed: int = 42) -> Image.Image:
@@ -316,11 +403,17 @@ def main() -> None:
             "CLAHE Clip Limit", min_value=1.0, max_value=6.0, value=float(CLAHE_CLIP_LIMIT), step=0.5
         )
         tile_grid_dim = st.select_slider("CLAHE Tile Grid Size", options=[4, 8, 16], value=8)
+        input_mode_options = ["rgb", "otsu", "clahe", "grayscale"]
+        default_idx = (
+            input_mode_options.index(DEFAULT_INPUT_MODE)
+            if DEFAULT_INPUT_MODE in input_mode_options
+            else 0
+        )
         input_mode = st.selectbox(
             "Model Input Mode",
-            options=["otsu", "clahe", "grayscale", "rgb"],
-            index=0,
-            help="Representation passed to the CNN when a trained model is loaded.",
+            options=input_mode_options,
+            index=default_idx,
+            help="best_model.keras (fine-tuned ResNet50) was trained on RGB images.",
         )
         with_gradcam = st.checkbox("Enable Grad-CAM Overlay", value=True)
 
@@ -342,7 +435,7 @@ def main() -> None:
         [
             "Single Image Analyzer",
             "Batch Screening",
-            "Benchmarks and Ablation",
+            "Benchmarks and Results",
             "Architecture and Setup",
         ]
     )
@@ -578,63 +671,88 @@ def main() -> None:
             )
 
     # ------------------------------------------------------------------
-    # TAB 3: Benchmarks and Ablation
+    # TAB 3: Benchmarks and Model Results (Authentic Kaggle Run)
     # ------------------------------------------------------------------
     with tab_bench:
-        st.markdown(
-            '<div class="section-heading">Backbone Model Comparison (5 Epochs Baseline)</div>',
-            unsafe_allow_html=True,
-        )
-        df_backbone = pd.DataFrame(BACKBONE_BENCHMARK)
-        c_tbl, c_cht = st.columns([1.1, 1.2])
-        with c_tbl:
-            st.dataframe(df_backbone, use_container_width=True, hide_index=True)
-        with c_cht:
-            st.bar_chart(
-                df_backbone.set_index("Model")[["Train Acc (%)", "Val Acc (%)"]],
-                color=["#0F2C59", "#0D6E6E"],
-            )
+        df_backbone, run_meta = load_authentic_benchmarks()
 
         st.markdown(
-            '<div class="section-heading">Component-Removal Ablation Study (EfficientNetB0)</div>',
+            '<div class="section-heading">Untouched Test Split Results (3,573 Images, Leakage-Controlled Split)</div>',
             unsafe_allow_html=True,
         )
-        df_ablation = pd.DataFrame(ABLATION_RESULTS)
-        a_tbl, a_cht = st.columns([1.1, 1.2])
-        with a_tbl:
-            st.dataframe(df_ablation, use_container_width=True, hide_index=True)
-        with a_cht:
-            st.bar_chart(df_ablation.set_index("Configuration")["Val Acc (%)"], color="#0F2C59")
+        kpi1, kpi2, kpi3, kpi4 = st.columns(4)
+        kpi1.markdown(
+            render_metric_card("Best Ensemble Acc", "97.82%", "5-model RGB soft-voting"),
+            unsafe_allow_html=True,
+        )
+        kpi2.markdown(
+            render_metric_card("Best Single Model", "97.65%", "Fine-tuned ResNet50 (RGB)"),
+            unsafe_allow_html=True,
+        )
+        kpi3.markdown(
+            render_metric_card("Split Strategy", "Group 70/15/15", "Zero augmented-tile leakage"),
+            unsafe_allow_html=True,
+        )
+        kpi4.markdown(
+            render_metric_card("Dataset Size", "25,000", "5 classes × 5,000 images"),
+            unsafe_allow_html=True,
+        )
 
-        st.markdown('<div class="section-heading">Training Curves and Confusion Matrix</div>', unsafe_allow_html=True)
+        st.dataframe(df_backbone, use_container_width=True, hide_index=True)
+
+        chart_df = df_backbone.copy()
+        chart_df["Label"] = chart_df["Model"] + " (" + chart_df["Mode"] + ", " + chart_df["Stage"] + ")"
+        st.bar_chart(
+            chart_df.set_index("Label")[["Test Acc", "Macro F1"]],
+            color=["#0F2C59", "#0D6E6E"],
+        )
+
+        st.markdown(
+            '<div class="section-heading">Per-Class Test Performance (Precision / Recall / F1)</div>',
+            unsafe_allow_html=True,
+        )
+        rep_choice = st.radio(
+            "Select evaluation report",
+            options=["RGB Soft-Voting Ensemble", "Fine-tuned ResNet50 (best_model.keras)"],
+            horizontal=True,
+        )
+        rep_path = ENSEMBLE_REPORT_PATH if "Ensemble" in rep_choice else BEST_MODEL_REPORT_PATH
+        per_class_df = load_per_class_report(str(rep_path))
+        if per_class_df is not None:
+            st.dataframe(per_class_df, use_container_width=True, hide_index=True)
+
+        st.markdown('<div class="section-heading">Confusion Matrices & Training Curves</div>', unsafe_allow_html=True)
         col_p1, col_p2 = st.columns(2)
         with col_p1:
-            if ACCURACY_PLOT_PATH.exists():
-                st.image(str(ACCURACY_PLOT_PATH), caption="EfficientNetB0 Accuracy and Loss Curves", use_container_width=True)
+            if ENSEMBLE_CM_PATH.exists():
+                st.image(str(ENSEMBLE_CM_PATH), caption="RGB Soft-Voting Ensemble — Confusion Matrix (97.82%)", use_container_width=True)
+            elif BEST_MODEL_CM_PATH.exists():
+                st.image(str(BEST_MODEL_CM_PATH), caption="Fine-tuned ResNet50 — Confusion Matrix (97.65%)", use_container_width=True)
         with col_p2:
-            if CONFUSION_MATRIX_PATH.exists():
-                st.image(str(CONFUSION_MATRIX_PATH), caption="Confusion Matrix — 5,000 Validation Images (97.84%)", use_container_width=True)
+            if BEST_MODEL_CURVES_PATH.exists():
+                st.image(str(BEST_MODEL_CURVES_PATH), caption="Fine-tuned ResNet50 — Training & Validation Curves", use_container_width=True)
+
+        if FIGURES_DIR.exists():
+            gradcam_files = sorted(FIGURES_DIR.glob("gradcam_*.png"))
+            if gradcam_files:
+                st.markdown('<div class="section-heading">Exported Grad-CAM Samples (Fine-tuned ResNet50)</div>', unsafe_allow_html=True)
+                gc_choice = st.selectbox(
+                    "Select class Grad-CAM figure",
+                    options=[p.name for p in gradcam_files],
+                )
+                st.image(str(FIGURES_DIR / gc_choice), caption=f"Grad-CAM: {gc_choice}", use_container_width=True)
 
         summary = load_dataset_metrics_summary()
         if summary is not None:
             st.markdown(
-                '<div class="section-heading">Original image_metrics.csv Audit (25,000 Images)</div>',
-                unsafe_allow_html=True,
-            )
-            st.markdown(
-                '<div class="notice-box">'
-                "<strong>Data quality note:</strong> In the original notebook, MSE and RMSE were computed on "
-                "<code>uint8</code> arrays without casting to float, causing integer wraparound (reported MSE: 108.50). "
-                "The true float64 MSE corresponding to PSNR = 3.46 dB is approximately <strong>29,360</strong>. "
-                "This application computes all metrics in <code>float64</code>."
-                "</div>",
+                '<div class="section-heading">CLAHE-Otsu image_metrics.csv Summary (25,000 Images, float64)</div>',
                 unsafe_allow_html=True,
             )
             a1, a2, a3, a4 = st.columns(4)
-            a1.markdown(render_metric_card("Total Rows", f"{summary['rows']:,}"), unsafe_allow_html=True)
-            a2.markdown(render_metric_card("Original Mean MSE", f"{summary['mean_mse']:.2f}", "Affected by uint8 bug"), unsafe_allow_html=True)
-            a3.markdown(render_metric_card("Original Mean PSNR", f"{summary['mean_psnr']:.2f} dB"), unsafe_allow_html=True)
-            a4.markdown(render_metric_card("Original Mean SSIM", f"{summary['mean_ssim']:.4f}"), unsafe_allow_html=True)
+            a1.markdown(render_metric_card("Total Rows", f"{summary['rows']:,}", "0 preprocessing failures"), unsafe_allow_html=True)
+            a2.markdown(render_metric_card("Mean MSE (f64)", f"{summary['mean_mse']:,.1f}", "Grayscale vs Otsu mask"), unsafe_allow_html=True)
+            a3.markdown(render_metric_card("Mean PSNR", f"{summary['mean_psnr']:.2f} dB"), unsafe_allow_html=True)
+            a4.markdown(render_metric_card("Mean SSIM", f"{summary['mean_ssim']:.4f}"), unsafe_allow_html=True)
             with st.expander("Preview first 15 rows of image_metrics.csv"):
                 st.dataframe(summary["sample"], use_container_width=True, hide_index=True)
 
@@ -655,35 +773,43 @@ def main() -> None:
         ]
         st.dataframe(pd.DataFrame(meta_rows), use_container_width=True, hide_index=True)
 
-        st.markdown('<div class="section-heading">Improvements Over the Original Notebook</div>', unsafe_allow_html=True)
-        st.markdown(
-            """
-            1. **Float64 Image Quality Metrics** (`src/preprocess.py`): Eliminates the `uint8` subtraction underflow in MSE/RMSE.
-            2. **True Two-Stage Fine-Tuning** (`src/model_builder.py`, `src/train.py`): Trains the classification head first, then unfreezes the top 30 backbone layers (keeping BatchNorm frozen) with a low learning rate (`1e-5`).
-            3. **Per-Backbone Preprocessing** (`src/model_builder.py`): Applies each architecture's official Keras `preprocess_input`.
-            4. **Stratified 70/15/15 Split and Augmentation** (`src/train.py`): Evaluates on an unseen test set rather than a random 80/20 split.
-            5. **Reproducible Ablation Script** (`src/ablation.py`): Compares `rgb`, `grayscale`, `clahe`, and `otsu`.
-            6. **Grad-CAM Explainability** (`src/gradcam.py`): Visualizes regions influencing model predictions.
-            7. **Model Persistence and Reporting** (`app.py`, `src/predict.py`, `src/report_generator.py`): Saves `.keras` weights and exports structured PDF/CSV reports.
-            """
-        )
+        st.markdown('<div class="section-heading">Authentic Training Run Configuration</div>', unsafe_allow_html=True)
+        _, run_meta = load_authentic_benchmarks()
+        if run_meta:
+            c_left, c_right = st.columns(2)
+            with c_left:
+                st.markdown(
+                    f"""
+                    - **Split Method:** `{run_meta.get('split_method', 'source_tile_group_70_15_15')}`
+                    - **Split Counts:** `{run_meta.get('split_counts', {})}`
+                    - **Image Size / Batch Size:** `{run_meta.get('image_size', [224, 224])}` / `{run_meta.get('batch_size', 16)}`
+                    - **Backbones:** `{', '.join(run_meta.get('backbones', []))}`
+                    """
+                )
+            with c_right:
+                st.markdown(
+                    f"""
+                    - **TensorFlow Version:** `{run_meta.get('tensorflow_version', '2.21.0')}`
+                    - **Head / Fine-Tune Max Epochs:** `{run_meta.get('head_epochs_max', 5)}` / `{run_meta.get('fine_tune_epochs_max', 10)}`
+                    - **Head / Fine-Tune LR:** `{run_meta.get('head_learning_rate', 1e-3)}` / `{run_meta.get('fine_tune_learning_rate', 1e-5)}`
+                    - **Dropout / Label Smoothing:** `{run_meta.get('dropout_rate', 0.35)}` / `{run_meta.get('label_smoothing', 0.05)}`
+                    """
+                )
 
-        st.markdown('<div class="section-heading">Training Commands (GPU / Colab / Python 3.10–3.12)</div>', unsafe_allow_html=True)
+        st.markdown('<div class="section-heading">How to Run Locally (Live Inference + Grad-CAM)</div>', unsafe_allow_html=True)
         st.code(
-            """pip install -r requirements-train.txt
+            """# 1. For live Keras inference + Grad-CAM, use Python 3.10-3.12:
+pip install -r requirements-train.txt
 
-# 1. Two-stage training with stratified 70/15/15 split and saved model
-python -m src.train --data-dir /path/to/lung_colon_image_set --backbone EfficientNetB0 --mode otsu --preprocess-first
-
-# 2. Preprocessing ablation study (RGB vs Grayscale vs CLAHE vs Otsu)
-python -m src.ablation --data-dir /path/to/lung_colon_image_set --epochs 5
-
-# 3. Place outputs in models/:
-#    models/best_model.keras
+# 2. Place exported Kaggle weights in models/:
+#    models/best_model.keras        (fine-tuned ResNet50 RGB)
 #    models/class_names.json
 
-# 4. Run the web interface
-python -m streamlit run app.py""",
+# 3. Launch the Streamlit web app:
+python -m streamlit run app.py
+
+# 4. Run pipeline unit tests:
+python -m tests.test_pipeline""",
             language="bash",
         )
         st.markdown(
