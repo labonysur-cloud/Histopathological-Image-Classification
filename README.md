@@ -1,5 +1,11 @@
 # Histopathological Image Classification (LC25000)
 
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-Cloudflare%20Workers-F38020?logo=cloudflare&logoColor=white)](https://histopathological-image-classification.labonysur473.workers.dev)
+[![ONNX Model](https://img.shields.io/badge/ONNX%20Model-Hugging%20Face-FFD21E?logo=huggingface&logoColor=black)](https://huggingface.co/Labony/histopathology-resnet50-onnx)
+
+> **Live Web App (Free, Zero-Server, 100% In-Browser AI):** [histopathological-image-classification.labonysur473.workers.dev](https://histopathological-image-classification.labonysur473.workers.dev)  
+> **ONNX Model Weights:** [huggingface.co/Labony/histopathology-resnet50-onnx](https://huggingface.co/Labony/histopathology-resnet50-onnx)
+
 Automated lung and colon cancer histopathology classification using a **leakage-controlled source-tile group split**, **five pretrained CNN backbones** (`EfficientNetB0`, `VGG16`, `ResNet50`, `MobileNetV2`, `DenseNet121`), **CLAHE-Otsu preprocessing comparison**, **controlled fine-tuning**, **soft-voting ensemble**, **Grad-CAM explainability**, and a **Streamlit web application**.
 
 > **Disclaimer:** Research and educational prototype only; not intended for clinical diagnosis.
