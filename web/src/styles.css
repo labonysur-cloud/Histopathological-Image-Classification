@@ -565,10 +565,19 @@ select {
   color: var(--ink-secondary);
 }
 
+.cam-controls.inactive {
+  opacity: 0.45;
+}
+
 .cam-controls label {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+}
+
+.cam-controls select:disabled,
+.cam-controls input[type='range']:disabled {
+  cursor: not-allowed;
 }
 
 .cam-controls select {
@@ -734,10 +743,26 @@ table {
 
 th,
 td {
-  padding: 11px 14px;
+  padding: 10px 12px;
   text-align: left;
   border-bottom: 1px solid var(--line);
   white-space: nowrap;
+}
+
+th:last-child,
+td:last-child {
+  white-space: normal;
+  min-width: 150px;
+}
+
+@media (max-width: 960px) {
+  table {
+    font-size: 0.8rem;
+  }
+  th,
+  td {
+    padding: 8px 9px;
+  }
 }
 
 th {

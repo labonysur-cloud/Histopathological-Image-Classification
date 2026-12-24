@@ -146,9 +146,10 @@ export default function App() {
     }
   }
 
-  // Render exact analytical Grad-CAM overlay whenever prediction / target class / opacity changes
+  // Render exact analytical Grad-CAM overlay whenever prediction / target class / opacity / page changes
   useEffect(() => {
     if (
+      page !== 'classify' ||
       !result ||
       !bundle ||
       !imgRef.current ||
@@ -157,17 +158,30 @@ export default function App() {
     ) {
       return;
     }
-    const hm = computeExactGradCam(
-      result.convOut,
-      result.hidden,
-      result.probs,
-      bundle.head,
-      targetClassIdx,
-      7,
-      7,
-    );
-    renderGradCamOverlay(heatmapCanvasRef.current, imgRef.current, hm, alpha, 7);
-  }, [result, bundle, targetClassIdx, alpha, viewMode]);
+
+    const img = imgRef.current;
+    const canvas = heatmapCanvasRef.current;
+    const draw = () => {
+      const hm = computeExactGradCam(
+        result.convOut,
+        result.hidden,
+        result.probs,
+        bundle.head,
+        targetClassIdx,
+        7,
+        7,
+      );
+      renderGradCamOverlay(canvas, img, hm, alpha, 7);
+    };
+
+    if (img.complete && img.naturalWidth > 0) {
+      draw();
+      return;
+    }
+
+    img.addEventListener('load', draw, { once: true });
+    return () => img.removeEventListener('load', draw);
+  }, [page, result, bundle, targetClassIdx, alpha, viewMode]);
 
   const topPrediction = (() => {
     if (!result) return null;
@@ -245,12 +259,14 @@ export default function App() {
                 {result && (
                   <div className="view-switch" role="group" aria-label="Overlay toggle">
                     <button
+                      aria-pressed={viewMode === 'original'}
                       className={viewMode === 'original' ? 'active' : ''}
                       onClick={() => setViewMode('original')}
                     >
                       Original
                     </button>
                     <button
+                      aria-pressed={viewMode === 'heatmap'}
                       className={viewMode === 'heatmap' ? 'active' : ''}
                       onClick={() => setViewMode('heatmap')}
                     >
@@ -360,7 +376,8 @@ export default function App() {
 
               <div className="btn-row">
                 <button
-                  className="btn btn-primary"
+                  className={result ? 'btn btn-quiet' : 'btn btn-primary'}
+                  style={result ? { flex: 1 } : undefined}
                   disabled={!imageUrl || running || modelState === 'loading'}
                   onClick={handleAnalyze}
                 >
@@ -368,7 +385,9 @@ export default function App() {
                     ? 'Downloading model…'
                     : running
                       ? 'Analyzing tile…'
-                      : 'Analyze tissue'}
+                      : result
+                        ? 'Re-analyze tissue'
+                        : 'Analyze tissue'}
                 </button>
                 {!imageUrl && (
                   <button
@@ -426,10 +445,18 @@ export default function App() {
                       })}
                   </div>
 
-                  <div className="cam-controls">
+                  <div
+                    className={`cam-controls ${viewMode !== 'heatmap' ? 'inactive' : ''}`}
+                    title={
+                      viewMode !== 'heatmap'
+                        ? 'Switch to Grad-CAM view to adjust heatmap settings'
+                        : undefined
+                    }
+                  >
                     <label>
                       Heatmap class
                       <select
+                        disabled={viewMode !== 'heatmap'}
                         value={targetClassIdx}
                         onChange={(e) => {
                           setTargetClassIdx(Number(e.target.value));
@@ -447,6 +474,7 @@ export default function App() {
                       Opacity {Math.round(alpha * 100)}%
                       <input
                         type="range"
+                        disabled={viewMode !== 'heatmap'}
                         min={0.15}
                         max={0.85}
                         step={0.05}
