@@ -51,191 +51,253 @@ CUSTOM_CSS = """
 <style>
     /* Global canvas and typography */
     .stApp {
-        background-color: #F4F6F9;
+        background: linear-gradient(180deg, #F1F5F9 0%, #F8FAFC 100%);
         color: #1A2332;
-        font-family: "Segoe UI", "Inter", system-ui, -apple-system, sans-serif;
+        font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
     }
 
     /* Hide default Streamlit footer and menu clutter */
     #MainMenu {visibility: hidden;}
     footer {visibility: hidden;}
+    header[data-testid="stHeader"] {background: transparent;}
 
     .block-container {
-        padding-top: 1.6rem;
-        padding-bottom: 2.5rem;
-        max-width: 1260px;
+        padding-top: 1.2rem;
+        padding-bottom: 2.8rem;
+        max-width: 1280px;
     }
 
-    /* Top clinical header card */
+    /* Hero clinical header banner */
     .app-header {
-        background: #FFFFFF;
-        border: 1px solid #DDE3EC;
-        border-left: 5px solid #0F2C59;
-        border-radius: 8px;
-        padding: 1.25rem 1.5rem;
-        margin-bottom: 1.25rem;
+        background: linear-gradient(135deg, #0B2545 0%, #134074 60%, #0D6E6E 100%);
+        border-radius: 12px;
+        padding: 1.65rem 1.9rem;
+        margin-bottom: 1.35rem;
         display: flex;
         justify-content: space-between;
-        align-items: center;
-        gap: 1rem;
+        align-items: flex-start;
+        gap: 1.2rem;
+        box-shadow: 0 10px 28px rgba(11, 37, 69, 0.14);
+        color: #FFFFFF;
+    }
+    .app-header-eyebrow {
+        font-size: 0.72rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        color: #A7D8D8;
+        margin-bottom: 0.35rem;
     }
     .app-header-title {
-        font-size: 1.45rem;
+        font-size: 1.6rem;
         font-weight: 700;
-        color: #0F2C59;
-        margin: 0 0 0.25rem 0;
-        letter-spacing: -0.01em;
+        color: #FFFFFF;
+        margin: 0 0 0.3rem 0;
+        letter-spacing: -0.02em;
+        line-height: 1.2;
     }
     .app-header-sub {
         font-size: 0.9rem;
-        color: #526074;
-        margin: 0;
+        color: #DCE6F2;
+        margin: 0 0 0.9rem 0;
+        max-width: 720px;
+    }
+    .hero-badges {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+    .hero-badge {
+        background: rgba(255, 255, 255, 0.14);
+        border: 1px solid rgba(255, 255, 255, 0.24);
+        color: #F8FAFC;
+        padding: 0.28rem 0.65rem;
+        border-radius: 999px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        letter-spacing: 0.01em;
     }
     .status-pill {
         display: inline-block;
-        padding: 0.35rem 0.75rem;
-        border-radius: 4px;
-        font-size: 0.78rem;
-        font-weight: 600;
-        letter-spacing: 0.02em;
+        padding: 0.42rem 0.9rem;
+        border-radius: 999px;
+        font-size: 0.76rem;
+        font-weight: 700;
+        letter-spacing: 0.03em;
         white-space: nowrap;
         text-transform: uppercase;
     }
     .status-ready {
-        background-color: #E6F4F1;
-        color: #0B5D4F;
-        border: 1px solid #B6DFD7;
+        background-color: #D1FAE5;
+        color: #065F46;
+        border: 1px solid #6EE7B7;
     }
     .status-demo {
-        background-color: #F1F5F9;
-        color: #334155;
+        background-color: rgba(255, 255, 255, 0.92);
+        color: #0B2545;
         border: 1px solid #CBD5E1;
     }
 
     /* Section labels */
     .section-heading {
-        font-size: 1.02rem;
-        font-weight: 650;
-        color: #0F2C59;
-        border-bottom: 1px solid #DDE3EC;
-        padding-bottom: 0.35rem;
-        margin: 1.25rem 0 0.85rem 0;
+        font-size: 1.04rem;
+        font-weight: 700;
+        color: #0B2545;
+        border-bottom: 2px solid #E2E8F0;
+        padding-bottom: 0.4rem;
+        margin: 1.4rem 0 0.9rem 0;
+        letter-spacing: -0.01em;
     }
 
     /* Metric cards */
     .metric-card {
         background: #FFFFFF;
-        border: 1px solid #DDE3EC;
-        border-radius: 6px;
-        padding: 0.9rem 1rem;
+        border: 1px solid #E2E8F0;
+        border-top: 3px solid #134074;
+        border-radius: 10px;
+        padding: 1rem 1.1rem;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+        transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .metric-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);
     }
     .metric-label {
-        font-size: 0.75rem;
-        font-weight: 600;
+        font-size: 0.72rem;
+        font-weight: 700;
         text-transform: uppercase;
-        letter-spacing: 0.04em;
-        color: #5B6B82;
-        margin-bottom: 0.25rem;
+        letter-spacing: 0.05em;
+        color: #64748B;
+        margin-bottom: 0.3rem;
     }
     .metric-value {
-        font-size: 1.35rem;
-        font-weight: 700;
-        color: #0F2C59;
-        line-height: 1.2;
+        font-size: 1.45rem;
+        font-weight: 800;
+        color: #0B2545;
+        line-height: 1.15;
     }
     .metric-note {
         font-size: 0.74rem;
-        color: #708096;
-        margin-top: 0.2rem;
+        color: #0D6E6E;
+        font-weight: 500;
+        margin-top: 0.25rem;
     }
 
     /* Clean prediction summary card */
     .prediction-card {
         background: #FFFFFF;
         border: 1px solid #DDE3EC;
-        border-top: 3px solid #0D6E6E;
-        border-radius: 6px;
-        padding: 1rem 1.2rem;
-        margin-bottom: 0.75rem;
+        border-top: 4px solid #0D6E6E;
+        border-radius: 10px;
+        padding: 1.1rem 1.25rem;
+        margin-bottom: 0.85rem;
+        box-shadow: 0 3px 12px rgba(15, 23, 42, 0.05);
     }
     .pred-title {
-        font-size: 1.2rem;
+        font-size: 1.22rem;
         font-weight: 700;
-        color: #0F2C59;
-        margin: 0 0 0.35rem 0;
+        color: #0B2545;
+        margin: 0 0 0.4rem 0;
     }
     .pred-meta {
         font-size: 0.88rem;
         color: #475569;
-        margin: 0.15rem 0;
+        margin: 0.2rem 0;
     }
 
-    /* Notice box */
+    /* Notice & model info boxes */
     .notice-box {
         background: #FFFFFF;
-        border: 1px solid #DDE3EC;
-        border-left: 4px solid #64748B;
-        border-radius: 6px;
-        padding: 0.85rem 1rem;
-        font-size: 0.86rem;
+        border: 1px solid #DCE4EF;
+        border-left: 4px solid #134074;
+        border-radius: 8px;
+        padding: 0.95rem 1.1rem;
+        font-size: 0.87rem;
         color: #334155;
         margin: 0.75rem 0;
+        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
+        line-height: 1.5;
+    }
+    .sidebar-card {
+        background: #F8FAFC;
+        border: 1px solid #E2E8F0;
+        border-radius: 8px;
+        padding: 0.75rem 0.9rem;
+        font-size: 0.8rem;
+        color: #334155;
+        line-height: 1.45;
+        margin-bottom: 0.75rem;
     }
     .disclaimer-box {
-        background: #FBF4F4;
-        border: 1px solid #E8CECE;
-        border-left: 4px solid #8B2635;
-        border-radius: 6px;
+        background: #FEF2F2;
+        border: 1px solid #FECACA;
+        border-left: 4px solid #991B1B;
+        border-radius: 8px;
         padding: 0.75rem 0.95rem;
-        font-size: 0.78rem;
-        color: #5C1F28;
-        margin-top: 1rem;
+        font-size: 0.77rem;
+        color: #7F1D1D;
+        margin-top: 0.9rem;
         line-height: 1.45;
     }
 
     /* Sidebar refinement */
     section[data-testid="stSidebar"] {
         background-color: #FFFFFF;
-        border-right: 1px solid #DDE3EC;
+        border-right: 1px solid #E2E8F0;
     }
     .sidebar-title {
-        font-size: 0.92rem;
+        font-size: 0.78rem;
         font-weight: 700;
         text-transform: uppercase;
-        letter-spacing: 0.04em;
-        color: #0F2C59;
-        margin-bottom: 0.6rem;
+        letter-spacing: 0.06em;
+        color: #0B2545;
+        margin-bottom: 0.5rem;
     }
 
-    /* Tabs styling */
+    /* Pill-style tabs */
+    div[data-baseweb="tab-list"] {
+        gap: 0.45rem;
+        background: #FFFFFF;
+        padding: 0.35rem;
+        border-radius: 10px;
+        border: 1px solid #E2E8F0;
+        box-shadow: 0 1px 4px rgba(15, 23, 42, 0.03);
+    }
     button[data-baseweb="tab"] {
-        font-size: 0.9rem;
+        font-size: 0.88rem;
         font-weight: 600;
         color: #475569;
-        padding: 0.6rem 1rem;
+        padding: 0.5rem 1rem;
+        border-radius: 7px;
+        border-bottom: none !important;
     }
     button[data-baseweb="tab"][aria-selected="true"] {
-        color: #0F2C59;
-        border-bottom-color: #0F2C59;
+        background-color: #0B2545;
+        color: #FFFFFF !important;
+    }
+    div[data-baseweb="tab-highlight"] {
+        display: none;
     }
 
     /* Buttons */
     .stButton > button, .stDownloadButton > button {
-        border-radius: 5px;
+        border-radius: 7px;
         font-weight: 600;
         font-size: 0.86rem;
         border: 1px solid #CBD5E1;
-        padding: 0.45rem 1rem;
+        padding: 0.48rem 1.05rem;
+        transition: all 0.15s ease;
     }
     .stDownloadButton > button {
-        background-color: #0F2C59;
+        background-color: #0B2545;
         color: #FFFFFF;
-        border-color: #0F2C59;
+        border-color: #0B2545;
     }
     .stDownloadButton > button:hover {
-        background-color: #163B73;
+        background-color: #134074;
         color: #FFFFFF;
-        border-color: #163B73;
+        border-color: #134074;
     }
 </style>
 """
@@ -380,11 +442,18 @@ def main() -> None:
         f"""
         <div class="app-header">
             <div>
+                <div class="app-header-eyebrow">LC25000 Clinical Research Prototype</div>
                 <div class="app-header-title">Histopathological Image Classification Studio</div>
                 <p class="app-header-sub">
-                    Sequential Image Processing (Grayscale, Gaussian Blur, CLAHE, Otsu)
-                    with Transfer Learning Evaluation and PDF Screening Reports
+                    Leakage-controlled transfer learning across lung &amp; colon tissue classes,
+                    4-stage CLAHE-Otsu preprocessing analysis, Grad-CAM explainability, and PDF reporting.
                 </p>
+                <div class="hero-badges">
+                    <span class="hero-badge">Ensemble Acc: 97.82%</span>
+                    <span class="hero-badge">ResNet50 Fine-Tuned: 97.65%</span>
+                    <span class="hero-badge">Group Split: 70 / 15 / 15</span>
+                    <span class="hero-badge">25,000 Balanced Images</span>
+                </div>
             </div>
             <div>
                 <span class="status-pill {pill_class}">{pill_text}</span>
@@ -418,8 +487,15 @@ def main() -> None:
         with_gradcam = st.checkbox("Enable Grad-CAM Overlay", value=True)
 
         st.divider()
-        st.markdown('<div class="sidebar-title">System Status</div>', unsafe_allow_html=True)
-        st.write(predictor.status_message)
+        st.markdown('<div class="sidebar-title">Active Model & Status</div>', unsafe_allow_html=True)
+        st.markdown(
+            f'<div class="sidebar-card">'
+            f'<strong>Model:</strong> Fine-tuned ResNet50 (RGB)<br>'
+            f'<strong>Test Acc:</strong> 97.65% &nbsp;|&nbsp; <strong>Val Acc:</strong> 98.85%<br>'
+            f'<strong>Status:</strong> {predictor.status_message}'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
         st.markdown(
             f'<div class="disclaimer-box">{MEDICAL_DISCLAIMER}</div>',
             unsafe_allow_html=True,
@@ -721,16 +797,22 @@ def main() -> None:
         if per_class_df is not None:
             st.dataframe(per_class_df, use_container_width=True, hide_index=True)
 
-        st.markdown('<div class="section-heading">Confusion Matrices & Training Curves</div>', unsafe_allow_html=True)
+        st.markdown('<div class="section-heading">Confusion Matrices & Training Curves Explorer</div>', unsafe_allow_html=True)
         col_p1, col_p2 = st.columns(2)
         with col_p1:
-            if ENSEMBLE_CM_PATH.exists():
-                st.image(str(ENSEMBLE_CM_PATH), caption="RGB Soft-Voting Ensemble — Confusion Matrix (97.82%)", use_container_width=True)
-            elif BEST_MODEL_CM_PATH.exists():
-                st.image(str(BEST_MODEL_CM_PATH), caption="Fine-tuned ResNet50 — Confusion Matrix (97.65%)", use_container_width=True)
+            cm_files = sorted(FIGURES_DIR.glob("confusion_matrix_*.png")) if FIGURES_DIR.exists() else []
+            if cm_files:
+                cm_names = [p.name for p in cm_files]
+                default_cm = cm_names.index(ENSEMBLE_CM_PATH.name) if ENSEMBLE_CM_PATH.name in cm_names else 0
+                cm_sel = st.selectbox("Confusion Matrix", options=cm_names, index=default_cm)
+                st.image(str(FIGURES_DIR / cm_sel), caption=cm_sel, use_container_width=True)
         with col_p2:
-            if BEST_MODEL_CURVES_PATH.exists():
-                st.image(str(BEST_MODEL_CURVES_PATH), caption="Fine-tuned ResNet50 — Training & Validation Curves", use_container_width=True)
+            curve_files = sorted(FIGURES_DIR.glob("training_curves_*.png")) if FIGURES_DIR.exists() else []
+            if curve_files:
+                curve_names = [p.name for p in curve_files]
+                default_cv = curve_names.index(BEST_MODEL_CURVES_PATH.name) if BEST_MODEL_CURVES_PATH.name in curve_names else 0
+                cv_sel = st.selectbox("Training Curves", options=curve_names, index=default_cv)
+                st.image(str(FIGURES_DIR / cv_sel), caption=cv_sel, use_container_width=True)
 
         if FIGURES_DIR.exists():
             gradcam_files = sorted(FIGURES_DIR.glob("gradcam_*.png"))
