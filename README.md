@@ -86,7 +86,29 @@ Colon and benign lung classes achieve ~99–100% F1. Most remaining misclassific
 
 ---
 
-## Running the Streamlit App
+## Zero-Cost Live Web Architecture (Recommended)
+
+Because Hugging Face deprecated native Streamlit Spaces and requires **PRO ($9/month)** for new Docker/CPU Spaces, this repository uses a strictly **$0/month, no-sleep, privacy-preserving** client-side AI architecture:
+
+- **Source & Results:** GitHub (this repository)
+- **Web Frontend:** Cloudflare Pages (`web/` — React + TypeScript + Vite static build, global CDN, never sleeps)
+- **Model Storage:** Hugging Face **Model Repository** (`model_fp16.onnx`, `gradcam_head.bin`, `model_meta.json`)
+- **AI Inference & Explainability:** **ONNX Runtime Web (WASM)** inside the visitor's browser + exact analytical Grad-CAM (images never leave the user's device)
+
+### Exported ONNX Model Validation (`scripts/export_onnx.py`)
+
+| Artifact | Size | Max Abs Diff vs Keras FP32 | Notes |
+|---|---:|---:|---|
+| `models/best_model.keras` | 219.25 MB | — | Original Kaggle checkpoint (with optimizer state) |
+| `onnx_export/model_fp32.onnx` | 91.73 MB | `1.49e-07` | Dual-output inference graph (`predictions`, `resnet50`, `classifier_dense`) |
+| `onnx_export/model_fp16.onnx` | **46.90 MB** | **`9.72e-05`** | **Recommended web model** (4.7× smaller; head kept in FP32) |
+| `onnx_export/gradcam_head.bin` | 2.01 MB | `6.51e-05` | Packed head weights for exact analytical browser Grad-CAM |
+
+See [DEPLOY_CLOUDFLARE_HF.md](DEPLOY_CLOUDFLARE_HF.md) for step-by-step free deployment instructions.
+
+---
+
+## Running the Streamlit App (Local Python)
 
 ```bash
 pip install -r requirements.txt

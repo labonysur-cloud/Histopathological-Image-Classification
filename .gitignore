@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
+.venv-export/
 venv/
 .pytest_cache/
 
@@ -11,6 +12,15 @@ dataset/
 data/
 lung_colon_image_set/
 *.zip
+*.onnx
+onnx_export/
+
+# Web app build & deps
+web/node_modules/
+web/dist/
+web/public/model/*.onnx
+web/public/model/*.bin
+*.tsbuildinfo
 
 # Trained models (keep models/README.md tracked)
 *.keras
