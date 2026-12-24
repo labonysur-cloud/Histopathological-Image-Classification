@@ -214,6 +214,13 @@ select {
   color: var(--muted);
 }
 
+.specimen-bar > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .specimen-bar strong {
   color: var(--ink);
   font-weight: 500;
@@ -221,6 +228,7 @@ select {
 
 .view-switch {
   display: inline-flex;
+  flex-shrink: 0;
   border: 1px solid var(--line);
   border-radius: 6px;
   overflow: hidden;
@@ -235,6 +243,7 @@ select {
   font-weight: 500;
   color: var(--muted);
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .view-switch button.active {
