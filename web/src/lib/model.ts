@@ -34,7 +34,7 @@ const MODEL_BASE_URL = (
 
 // Keep single-threaded WASM so it runs cleanly without COOP/COEP headers on any host
 ort.env.wasm.wasmPaths =
-  'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
+  'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
 ort.env.wasm.numThreads = 1;
 
 const CACHE_NAME = 'histopathology-onnx-v1';
@@ -57,7 +57,7 @@ async function fetchWithProgress(
     }
   }
 
-  const res = await fetch(url);
+  const res = await fetch(url, { referrerPolicy: 'no-referrer' });
   if (!res.ok) {
     throw new Error(`Could not fetch ${label} (HTTP ${res.status})`);
   }
@@ -124,7 +124,9 @@ export async function loadOnnxModel(
   };
 
   try {
-    const metaRes = await fetch(`${MODEL_BASE_URL}/model_meta.json`);
+    const metaRes = await fetch(`${MODEL_BASE_URL}/model_meta.json`, {
+      referrerPolicy: 'no-referrer',
+    });
     if (metaRes.ok) {
       const meta = await metaRes.json();
       if (Array.isArray(meta.class_names) && meta.class_names.length > 0) {
